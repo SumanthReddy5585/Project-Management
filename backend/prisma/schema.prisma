@@ -408,6 +408,7 @@ model Project {
   members         ProjectMember[]
   phases          Phase[]
   sprints         Sprint[]
+  articles        KnowledgeArticle[]
   workItems       WorkItem[]
   dependencies    Dependency[]
   deliverables    Deliverable[]
@@ -750,6 +751,8 @@ model Sprint {
   status      SprintStatus @default(PLANNED)
   startedAt   DateTime?    @db.Timestamptz(3)
   completedAt DateTime?    @db.Timestamptz(3)
+  /// tasks moved out to another sprint before this one was completed: [{ id, toSprintId, toName, status, at }]
+  carriedOver Json         @default("[]")
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
   version     Int          @default(1)
 
@@ -854,6 +857,9 @@ model Ticket {
   csatRating        Int?
   csatComment       String?
   csatAt            DateTime?    @db.Timestamptz(3)
+  /// how the issue was solved; required with a resolution document to resolve or close the ticket
+  resolutionNote    String?
+  resolutionFileId  String?      @db.Uuid
   version           Int          @default(1)
   createdAt         DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
@@ -968,12 +974,18 @@ model KnowledgeArticle {
   views          Int        @default(0)
   helpfulYes     Int        @default(0)
   helpfulNo      Int        @default(0)
+  /// optional project the article belongs to, the ticket it came from and an attached document
+  projectId      String?    @db.Uuid
+  ticketId       String?    @db.Uuid
+  fileId         String?    @db.Uuid
   createdAt      DateTime   @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([organizationId, published])
+  @@index([projectId])
 }
 
 /// File contents for the database storage driver (used on hosts without a persistent disk).

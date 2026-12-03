@@ -65,5 +65,5 @@ export function ticket(t, isCustomer, extra = {}) {
     csatRating: t.csatRating ?? null, csatComment: t.csatComment ?? null, csatAt: t.csatAt ?? null, ...extra,
   };
   if (isCustomer) return base;
-  return { ...base, assigneeId: t.assigneeId, reopenCount: t.reopenCount, tags: t.tags ?? [] };
+  return { ...base, assigneeId: t.assigneeId, reopenCount: t.reopenCount, tags: t.tags ?? [], resolutionNote: t.resolutionNote ?? null, resolutionFileId: t.resolutionFileId ?? null };
 }

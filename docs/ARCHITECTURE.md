@@ -134,6 +134,7 @@ erDiagram
   Timesheet ||--o{ TimeEntry : groups
   Project ||--o{ Sprint : "plans in"
   Sprint ||--o{ WorkItem : contains
+  Project ||--o{ KnowledgeArticle : "documents"
   Project ||--o{ TimeEntry : "booked to"
   Project ||--o{ StatusUpdate : publishes
   Project ||--o{ Discussion : hosts

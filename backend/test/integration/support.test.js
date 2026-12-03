@@ -23,6 +23,13 @@ beforeAll(async () => {
 });
 afterAll(async () => { srv?.close(); await prisma.$disconnect(); });
 
+async function uploadTo(client, ticketId, name, content = '%PDF-1.4 how we fixed it') {
+  const form = new FormData();
+  form.append('targetType', 'ticket'); form.append('targetId', ticketId); form.append('visibility', 'INTERNAL');
+  form.append('files', new Blob([content]), name);
+  return (await client.req('POST', '/api/files', undefined, { form })).data[0].id;
+}
+
 describe('queue', () => {
   it('shows tickets project by project: managers triage tickets not on a project, team members see only their projects', async () => {
     const v = await agent.get('/api/tickets/views');
@@ -58,13 +65,74 @@ describe('satisfaction ratings', () => {
   it('only the requester can rate, and only once resolved', async () => {
     await expectStatus(cust.post(`/api/tickets/${t1.id}/csat`, { rating: 5 }), 400);
     const cur = await agent.get(`/api/tickets/${t1.id}`);
-    await agent.post(`/api/tickets/${t1.id}/status`, { status: 'RESOLVED', version: cur.version });
+    // resolving needs a note and the resolution document
+    await expectStatus(agent.post(`/api/tickets/${t1.id}/status`, { status: 'RESOLVED', version: cur.version }), 422);
+    await expectStatus(agent.post(`/api/tickets/${t1.id}/status`, { status: 'RESOLVED', version: cur.version, resolutionNote: 'Reset the SSO certificate' }), 400);
+    const fileId = await uploadTo(agent, t1.id, 'fix.pdf');
+    await agent.post(`/api/tickets/${t1.id}/status`, { status: 'RESOLVED', version: cur.version, resolutionNote: 'Reset the SSO certificate', resolutionFileId: fileId });
     await expectStatus(agent.post(`/api/tickets/${t1.id}/csat`, { rating: 1 }), 403);
     await expectStatus(otherCust.post(`/api/tickets/${t1.id}/csat`, { rating: 1 }), 404);
     const r = await cust.post(`/api/tickets/${t1.id}/csat`, { rating: 4, comment: 'Quick fix' });
     expect(r.rating).toBe(4);
     const s = await admin.get('/api/tickets/stats');
     expect(s.csat).toEqual({ average: 4, count: 1 });
+  });
+});
+
+describe('resolution documents', () => {
+  it('publishes the resolution to the knowledge base, blocks bulk resolving and asks again after a reopen', async () => {
+    const t = await cust.post('/api/tickets', { subject: 'Invoices show the wrong VAT', description: 'Totals are off', type: 'BUG' });
+    await agent.post('/api/tickets/bulk', { ids: [t.id], assigneeId: agent.userId });
+    const bulk = await agent.post('/api/tickets/bulk', { ids: [t.id], status: 'RESOLVED' });
+    expect(bulk.skipped[0].reason).toMatch(/resolution document/);
+    // a file from another ticket does not count
+    const other = await cust.post('/api/tickets', { subject: 'Another one', description: 'x' });
+    await agent.post('/api/tickets/bulk', { ids: [other.id], assigneeId: agent.userId });
+    const foreign = await uploadTo(agent, other.id, 'other.pdf');
+    let cur = await agent.get(`/api/tickets/${t.id}`);
+    await expectStatus(agent.post(`/api/tickets/${t.id}/status`, { status: 'CLOSED', version: cur.version, resolutionNote: 'Fixed the VAT rounding rule', resolutionFileId: foreign }), 400);
+    const doc = await uploadTo(agent, t.id, 'vat-fix.pdf');
+    const r = await agent.post(`/api/tickets/${t.id}/status`, { status: 'RESOLVED', version: cur.version, resolutionNote: 'Fixed the VAT rounding rule', resolutionFileId: doc });
+    expect(r.articleId).toBeTruthy();
+    cur = await agent.get(`/api/tickets/${t.id}`);
+    expect(cur.resolution).toMatchObject({ note: 'Fixed the VAT rounding rule', file: { name: 'vat-fix.pdf' }, articleId: r.articleId });
+    // the article is internal, lists the document, and the document downloads from the knowledge base
+    const kb = await agent.get('/api/kb/articles?kind=resolutions');
+    const art = kb.data.find((a) => a.id === r.articleId);
+    expect(art).toMatchObject({ category: 'Resolutions', visibility: 'INTERNAL', file: { name: 'vat-fix.pdf' }, ticket: { number: t.number } });
+    expect((await member.req('GET', `/api/kb/articles/${art.id}/file`, undefined, { raw: true })).status).toBe(200);
+    expect((await cust.req('GET', `/api/kb/articles/${art.id}/file`, undefined, { raw: true })).status).toBe(404);
+    // closing a resolved ticket needs nothing more; reopening clears the resolution so it must be given again
+    await agent.post(`/api/tickets/${t.id}/status`, { status: 'CLOSED', version: cur.version });
+    cur = await agent.get(`/api/tickets/${t.id}`);
+    await agent.post(`/api/tickets/${t.id}/status`, { status: 'OPEN', version: cur.version });
+    cur = await agent.get(`/api/tickets/${t.id}`);
+    expect(cur.resolution).toBeNull();
+    await expectStatus(agent.post(`/api/tickets/${t.id}/status`, { status: 'RESOLVED', version: cur.version }), 422);
+    // resolving again updates the same article
+    const doc2 = await uploadTo(agent, t.id, 'vat-fix-v2.pdf');
+    const r2 = await agent.post(`/api/tickets/${t.id}/status`, { status: 'RESOLVED', version: cur.version, resolutionNote: 'Fixed VAT rounding for credit notes too', resolutionFileId: doc2 });
+    expect(r2.articleId).toBe(r.articleId);
+  });
+});
+
+describe('who sees which ticket', () => {
+  it('team members see tickets assigned to them and the unassigned tickets of their projects only', async () => {
+    const me = await agent.get('/api/auth/me');
+    const p = await agent.post('/api/projects', { name: 'Desk project', code: 'DSK', managerId: me.user.id, plannedStart: new Date().toISOString().slice(0, 10), plannedFinish: '2030-01-01', team: [{ userId: member.userId, role: 'MEMBER' }] });
+    const open = await agent.post('/api/tickets', { subject: 'Unassigned on my project', description: 'x', projectId: p.id });
+    const theirs = await agent.post('/api/tickets', { subject: 'Assigned to someone else', description: 'x', projectId: p.id, assigneeId: agent.userId });
+    const mine = await agent.post('/api/tickets', { subject: 'Assigned to the member', description: 'x', projectId: p.id, assigneeId: member.userId });
+    const list = (await member.get('/api/tickets?view=all')).data.map((t) => t.id);
+    expect(list.sort()).toEqual([open.id, mine.id].sort());
+    await expectStatus(member.get(`/api/tickets/${theirs.id}`), 404);
+    const v = await member.get('/api/tickets/views?owner=none');
+    expect(v.groups.open).toBe(1);
+    expect(v.cards).toMatchObject({ mine: 1, unassigned: 1 });
+    // picking up the unassigned ticket keeps it visible; it is now theirs
+    const t = await member.get(`/api/tickets/${open.id}`);
+    await member.patch(`/api/tickets/${open.id}`, { assigneeId: member.userId, version: t.version });
+    expect((await member.get('/api/tickets/views')).cards.mine).toBe(2);
   });
 });
 
@@ -89,10 +157,27 @@ describe('knowledge base', () => {
     expect(forClient.data[0].helpfulYes).toBeUndefined();
     await expectStatus(cust.get(`/api/kb/articles/${draft.id}`), 404);
     expect((await cust.get('/api/kb/articles?q=password%20reset')).data).toHaveLength(1);
-    expect((await agent.get('/api/kb/articles')).data).toHaveLength(3);
+    expect((await agent.get('/api/kb/articles?kind=articles')).data.filter((a) => a.category !== 'Resolutions')).toHaveLength(3);
     await expectStatus(cust.post('/api/kb/articles', { title: 'Mine', body: 'x' }), 403);
     await expectStatus(member.del(`/api/kb/articles/${draft.id}`), 403);
     await admin.del(`/api/kb/articles/${draft.id}`);
+  });
+  it('filters by project and author, and serves an article’s document to whoever can read the article', async () => {
+    const pub = await agent.post('/api/kb/articles', { title: 'Release checklist', body: 'Steps for a release', category: 'Guides', published: true });
+    const form = new FormData(); form.append('file', new Blob(['%PDF-1.4 checklist']), 'checklist.pdf');
+    const f = await agent.req('POST', `/api/kb/articles/${pub.id}/file`, undefined, { form });
+    expect(f.name).toBe('checklist.pdf');
+    const docs = await cust.get('/api/kb/articles?kind=documents');
+    expect(docs.data.map((a) => a.title)).toContain('Release checklist');
+    expect((await cust.req('GET', `/api/kb/articles/${pub.id}/file`, undefined, { raw: true })).status).toBe(200);
+    const byAuthor = await admin.get(`/api/kb/articles?authorId=${agent.userId}`);
+    expect(byAuthor.data.every((a) => a.authorId === agent.userId)).toBe(true);
+    expect(byAuthor.authors.some((a) => a.id === agent.userId)).toBe(true);
+    const none = await admin.get('/api/kb/articles?projectId=none');
+    expect(none.data.length).toBeGreaterThan(0);
+    const bad = new FormData(); bad.append('file', new Blob(['MZ']), 'x.exe');
+    await expectStatus(agent.req('POST', `/api/kb/articles/${pub.id}/file`, undefined, { form: bad }), 400);
+    await expectStatus(cust.req('POST', `/api/kb/articles/${pub.id}/file`, undefined, { form }), 403);
   });
 });
 

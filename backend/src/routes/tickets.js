@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { parse, listQuery, pageArgs, paged, uuid, orderBy } from '../lib/http.js';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, unprocessable } from '../lib/errors.js';
 import { ticketsWhere, ticketAccess, projectAccess, workItemAccess, requireOrg } from '../policies/access.js';
 import { orgCan } from '../policies/permissions.js';
 import * as S from '../policies/serializers.js';
@@ -81,12 +81,23 @@ async function listWhere(req, q) {
   return { AND: and };
 }
 
-// Counts for the queue sidebar.
+// Counts for the queue: per status group (for the chosen owner filter) and the headline cards.
+const GROUPS = { open: ['NEW', 'OPEN'], progress: ['IN_PROGRESS'], waiting: ['WAITING_ON_CUSTOMER'], closed: ['RESOLVED', 'CLOSED'] };
 r.get('/views', async (req, res) => {
+  const q = parse(z.object({ owner: z.enum(['me', 'none', 'all']).optional(), projectId: z.union([uuid, z.literal('none')]).optional() }), req.query);
   const scope = await ticketsWhere(req.auth);
+  const narrow = { ...(q.projectId && { projectId: q.projectId === 'none' ? null : q.projectId }) };
+  const owner = req.auth.isCustomer || !q.owner || q.owner === 'all' ? {} : { assigneeId: q.owner === 'me' ? req.auth.userId : null };
+  const count = (w) => prisma.ticket.count({ where: { AND: [scope, narrow, w] } });
   const keys = req.auth.isCustomer ? ['open', 'waiting', 'resolved', 'requested', 'all'] : ['mine', 'unassigned', 'open', 'overdue', 'waiting', 'new', 'resolved', 'all'];
-  const counts = await Promise.all(keys.map((k) => prisma.ticket.count({ where: { AND: [scope, viewWhere(k, req.auth)] } })));
-  res.json(Object.fromEntries(keys.map((k, i) => [k, counts[i]])));
+  const [legacy, groups, cards] = await Promise.all([
+    Promise.all(keys.map((k) => count(viewWhere(k, req.auth)))),
+    Promise.all([...Object.values(GROUPS).map((st) => count({ ...owner, status: { in: st } })), count(owner)]),
+    req.auth.isCustomer ? [] : Promise.all([count(viewWhere('mine', req.auth)), count(viewWhere('unassigned', req.auth)), count({ status: 'IN_PROGRESS' }), count(breachedWhere())]),
+  ]);
+  res.json({ ...Object.fromEntries(keys.map((k, i) => [k, legacy[i]])),
+    groups: { ...Object.fromEntries(Object.keys(GROUPS).map((k, i) => [k, groups[i]])), all: groups[4] },
+    ...(!req.auth.isCustomer && { cards: { mine: cards[0], unassigned: cards[1], inProgress: cards[2], breached: cards[3] } }) });
 });
 
 const DAY = 86400000;
@@ -149,6 +160,7 @@ r.post('/bulk', async (req, res) => {
     if (b.addTag && !t.tags.includes(b.addTag)) data.tags = [...t.tags, b.addTag];
     if (b.status && b.status !== t.status) {
       if (!canTransitionTicket(t.status, b.status, false)) { skipped.push({ id: t.id, number: t.number, reason: `can't move from ${t.status}` }); continue; }
+      if (needsResolution(t, b.status, req.auth)) { skipped.push({ id: t.id, number: t.number, reason: 'needs a resolution document — resolve it from the ticket' }); continue; }
       const { cal } = await slaContext(t.organizationId, t.priority);
       Object.assign(data, statusChangePatch(t, b.status, new Date(), cal));
     }
@@ -241,7 +253,12 @@ r.get('/:id', async (req, res) => {
   const nm = await names([t.assigneeId, t.requesterId, ...messages.map((m) => m.authorId), ...history.map((h) => h.actorId)]);
   const authors = new Map([...nm].map(([id, name]) => [id, { id, name }]));
   const { policy, cal } = await slaContext(t.organizationId, t.priority);
+  const [rFile, rArticle] = !isC && t.resolutionFileId ? await Promise.all([
+    prisma.fileObject.findFirst({ where: { id: t.resolutionFileId, deletedAt: null }, select: { id: true, originalName: true, size: true } }),
+    prisma.knowledgeArticle.findFirst({ where: { ticketId: t.id, organizationId: t.organizationId }, select: { id: true } }),
+  ]) : [null, null];
   res.json({
+    ...(!isC && { resolution: t.resolutionFileId ? { note: t.resolutionNote, file: rFile && { id: rFile.id, name: rFile.originalName, size: rFile.size }, articleId: rArticle?.id ?? null } : null }),
     ...S.ticket(t, isC, { sla: slaStatus(t, policy, new Date(), cal), customerName: company?.name ?? null, project, requesterName: nm.get(t.requesterId), ...(!isC && { assigneeName: nm.get(t.assigneeId) ?? null }) }),
     messages: messages.map((m) => S.comment(m, authors)),
     links: links.map((l) => ({ workItemId: l.workItemId, projectId: l.workItem.projectId, key: `${l.workItem.project.code}-${l.workItem.number}`, title: l.workItem.title, status: l.workItem.status, linkType: l.linkType })),
@@ -289,19 +306,52 @@ r.post('/:id/csat', async (req, res) => {
   res.json({ ok: true, rating: row.csatRating });
 });
 
+/** Resolving (or closing) a ticket needs a short note and the resolution document; the document also goes to the knowledge base. */
+const needsResolution = (t, status, auth) => !auth.isCustomer && ['RESOLVED', 'CLOSED'].includes(status) && !(t.status === 'RESOLVED' && t.resolutionFileId);
+
+export async function publishResolution(tx, auth, t, note, file) {
+  const project = t.projectId ? await tx.project.findUnique({ where: { id: t.projectId }, select: { code: true, name: true } }) : null;
+  const body = `${note}\n\n—\nResolved ticket #${t.number}: ${t.subject}${project ? ` (${project.code} · ${project.name})` : ''}.\nResolution document: ${file.originalName}`;
+  const existing = await tx.knowledgeArticle.findFirst({ where: { organizationId: auth.orgId, ticketId: t.id } });
+  const data = { title: `How we solved: ${t.subject}`.slice(0, 200), body, category: 'Resolutions', visibility: 'INTERNAL', published: true, projectId: t.projectId, ticketId: t.id, fileId: file.id };
+  const a = existing ? await tx.knowledgeArticle.update({ where: { id: existing.id }, data: { ...data, authorId: auth.userId } })
+    : await tx.knowledgeArticle.create({ data: { ...data, organizationId: auth.orgId, authorId: auth.userId } });
+  await audit(tx, auth, { action: existing ? 'kb.updated' : 'kb.created', entityType: 'KnowledgeArticle', entityId: a.id, metadata: { title: a.title, fromTicket: t.number } });
+  return a;
+}
+
+async function resolutionFile(t, fileId) {
+  const f = fileId && await prisma.fileObject.findFirst({ where: { id: fileId, ticketId: t.id, deletedAt: null } });
+  if (!f) throw badRequest('Attach the resolution document — the file that explains how the issue was solved');
+  return f;
+}
+
 r.post('/:id/status', async (req, res) => {
   const t = await ticketAccess(req.auth, req.params.id);
-  const { status, version } = parse(z.object({ status: STATUS, version: z.number().int() }), req.body);
+  const { status, version, resolutionNote, resolutionFileId } = parse(z.object({ status: STATUS, version: z.number().int(),
+    resolutionNote: z.string().trim().max(5000).optional(), resolutionFileId: uuid.optional() }), req.body);
   if (!req.auth.isCustomer && !orgCan(req.auth, 'ticket.work')) throw forbidden();
   if (!canTransitionTicket(t.status, status, req.auth.isCustomer)) throw badRequest(`Cannot move a ${t.status.replace(/_/g, ' ').toLowerCase()} ticket to ${status.replace(/_/g, ' ').toLowerCase()}`);
+  const resolving = needsResolution(t, status, req.auth);
+  let file = null;
+  if (resolving) {
+    if (!resolutionNote || resolutionNote.length < 10) throw unprocessable('Say in a sentence or two how the issue was solved', { fields: { resolutionNote: 'Required (at least 10 characters)' } });
+    file = await resolutionFile(t, resolutionFileId);
+  }
+  const reopening = ['RESOLVED', 'CLOSED'].includes(t.status) && !['RESOLVED', 'CLOSED'].includes(status);
   const { cal } = await slaContext(t.organizationId, t.priority);
   const patch = statusChangePatch(t, status, new Date(), cal);
-  const n = await prisma.ticket.updateMany({ where: { id: t.id, version }, data: { ...patch, version: { increment: 1 } } });
-  if (!n.count) throw conflict('This ticket was updated by someone else. Reload and try again.');
-  await audit(prisma, req.auth, { action: patch.reopenCount ? 'ticket.reopened' : 'ticket.status_changed', entityType: 'Ticket', entityId: t.id, projectId: t.projectId, visibility: 'PUBLIC', metadata: { from: t.status, to: status } }, req.ip);
+  const article = await prisma.$transaction(async (tx) => {
+    const n = await tx.ticket.updateMany({ where: { id: t.id, version }, data: { ...patch, version: { increment: 1 },
+      ...(resolving && { resolutionNote, resolutionFileId: file.id }), ...(reopening && { resolutionNote: null, resolutionFileId: null }) } });
+    if (!n.count) throw conflict('This ticket was updated by someone else. Reload and try again.');
+    await audit(tx, req.auth, { action: patch.reopenCount ? 'ticket.reopened' : 'ticket.status_changed', entityType: 'Ticket', entityId: t.id, projectId: t.projectId, visibility: 'PUBLIC', metadata: { from: t.status, to: status } }, req.ip);
+    return resolving ? publishResolution(tx, req.auth, t, resolutionNote, file) : null;
+  });
   await notify(prisma, { orgId: req.auth.orgId, userIds: [t.requesterId, t.assigneeId], exclude: req.auth.userId, type: 'ticket.status', title: `Ticket #${t.number} is now ${status.replace(/_/g, ' ').toLowerCase()}`, link: `/tickets/${t.id}` });
   publish(ticketEvent('ticket.updated', { ...t, status }, { actorId: req.auth.userId }));
-  res.json({ ok: true, status });
+  if (article) publish({ orgId: req.auth.orgId, type: 'kb.changed', actorId: req.auth.userId });
+  res.json({ ok: true, status, ...(article && { articleId: article.id }) });
 });
 
 r.post('/:id/messages', async (req, res) => {

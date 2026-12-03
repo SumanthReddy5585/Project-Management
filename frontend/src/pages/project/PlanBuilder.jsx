@@ -7,6 +7,7 @@ import { fmtDate } from '../../lib/format.js';
 import { ConfirmButton, ErrorBox, Loading, Modal, Field, StatusBadge, useToast } from '../../components/ui.jsx';
 import { useProject } from './Workspace.jsx';
 import { DateCell, movedText } from './DateChange.jsx';
+import { SprintReview } from './SprintReview.jsx';
 
 // The simple plan editor. Each row is: what · who · how many working days · what it waits for.
 // Dates are calculated by the server: tasks that wait for nothing run in parallel from the project start,
@@ -469,12 +470,10 @@ function PlanSprints({ sprints, info, canManage, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(null);
   const [closing, setClosing] = useState(null);
-  const [moveTo, setMoveTo] = useState('');
   const base = `/projects/${project.id}/sprints`;
   const run = async (fn, msg) => { setBusy(true); try { const r = await fn(); toast(typeof msg === 'function' ? msg(r) : msg, 'success'); onChanged(); } catch (e) { toast(e.message, 'error'); onChanged(); } finally { setBusy(false); } };
   const today = new Date().toISOString().slice(0, 10);
   const active = sprints.find((s) => s.status === 'ACTIVE');
-  const planned = sprints.filter((s) => s.status === 'PLANNED');
   const lastEnd = sprints.map((s) => s.endDate).sort().at(-1);
   const addOne = () => {
     const d = new Date(`${(lastEnd || project.plannedStart)}T00:00:00Z`);
@@ -512,7 +511,8 @@ function PlanSprints({ sprints, info, canManage, onChanged }) {
                 <div className="small d-flex justify-content-between"><span>{s.tasks ? `${s.done}/${s.tasks} done` : 'No tasks yet'}</span>{s.hours > 0 && <span className="text-muted">{Math.round(s.hours)}h estimated</span>}</div>
                 {canManage && s.status === 'PLANNED' && !active && <button className="btn btn-sm btn-outline-primary mt-1" disabled={busy || !info.planApproved} title={info.planApproved ? '' : 'Sprints start once the plan is approved'}
                   onClick={() => run(() => post(`${base}/${s.id}/start`), `${s.name} started`)}><Play size={13} /> Start sprint</button>}
-                {canManage && s.status === 'ACTIVE' && <button className="btn btn-sm btn-primary mt-1" disabled={busy} onClick={() => { setClosing(s); setMoveTo(planned[0]?.id || 'none'); }}><CheckCheck size={13} /> Complete sprint</button>}
+                {canManage && s.status === 'ACTIVE' && <button className="btn btn-sm btn-primary mt-1" disabled={busy} onClick={() => setClosing(s)}><CheckCheck size={13} /> Complete sprint</button>}
+                {s.status === 'COMPLETED' && <button className="btn btn-sm btn-light mt-1" onClick={() => setClosing(s)}>Sprint review</button>}
               </div>);
           })}</div>
           {canManage && <div className="d-flex gap-2 align-items-center flex-wrap mt-2">
@@ -532,12 +532,7 @@ function PlanSprints({ sprints, info, canManage, onChanged }) {
         <div className="row"><div className="col-6"><Field label="Starts">{(id) => <input id={id} type="date" className="form-control" value={editing.startDate} onChange={(e) => setEditing({ ...editing, startDate: e.target.value })} />}</Field></div>
           <div className="col-6"><Field label="Ends" error={editing.endDate < editing.startDate ? 'Ends before it starts' : undefined}>{(id) => <input id={id} type="date" className="form-control" value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} />}</Field></div></div>
       </Modal>}
-      {closing && <Modal open onClose={() => setClosing(null)} title={`Complete ${closing.name}?`} footer={<><button className="btn btn-light" onClick={() => setClosing(null)}>Cancel</button>
-        <button className="btn btn-primary" onClick={() => run(() => post(`${base}/${closing.id}/complete`, { moveTo: moveTo || 'none' }), (r) => `${closing.name} completed${r.moved ? ` · ${r.moved} unfinished moved` : ''}`).then(() => setClosing(null))}>Complete sprint</button></>}>
-        <p>{closing.done} of {closing.tasks} tasks are done.{closing.tasks - closing.done > 0 ? ' Where should the unfinished ones go?' : ''}</p>
-        {closing.tasks - closing.done > 0 && <Field label="Unfinished work goes to">{(id) => <select id={id} className="form-select" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
-          {planned.map((s) => <option key={s.id} value={s.id}>{sprintLabel(s)}</option>)}<option value="none">No sprint (plan it later)</option></select>}</Field>}
-      </Modal>}
+      {closing && <SprintReview projectId={project.id} code={project.code} sprintId={closing.id} onClose={() => setClosing(null)} onChanged={onChanged} />}
     </section>
   );
 }

@@ -8,11 +8,12 @@ import { fmtDate, fmtMoney, labelize, fmtHoursShort, projectColor } from '../lib
 import { Avatar, Empty, ErrorBox, HealthBadge, Loading, Meter, Pill, ProjectChip, ProjectDot, DueChip, useToast } from '../components/ui.jsx';
 import { BarChart, LineChart, Donut } from '../components/BarChart.jsx';
 import { PanelCard } from './Home.jsx';
+import { useSearchParams } from 'react-router-dom';
+import { ProjectReports } from './reports/ProjectReports.jsx';
 
 // One calm palette for every report chart.
 const C = { brand: '#0a3df0', blue: '#3b82f6', sky: '#93c5fd', pale: '#e4e9fb', green: '#16a34a', mint: '#86efac', amber: '#f59e0b', red: '#e11d48', violet: '#8b5cf6', slate: '#a1a1aa', teal: '#14b8a6' };
 const SCHEDULE = { AHEAD: ['Ahead', 'blue', C.blue], ON_TRACK: ['On schedule', 'ok', C.green], AT_RISK: ['At risk', 'warn', C.amber], DELAYED: ['Running late', 'risk', C.red], COMPLETED: ['Completed', 'neutral', C.slate] };
-const r1 = (n) => Math.round((n || 0) * 10) / 10;
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 const fmtH = (h) => `${Number(h || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })}`;
 
@@ -256,15 +257,33 @@ function Support({ d, s }) {
 const TABS = [['overview', 'Overview'], ['delivery', 'Delivery'], ['team', 'Team & time'], ['support', 'Support desk']];
 
 export default function Reports() {
+  const [params, setParams] = useSearchParams();
+  const projectId = params.get('project') || '';
+  const projects = useLoad(() => get('/projects', { status: 'ACTIVE,ON_HOLD,DRAFT,COMPLETED', pageSize: 100, sort: 'name', dir: 'asc' }), []);
+  const list = projects.data?.data || [];
+  const pick = (id) => setParams(id ? { project: id } : {});
+  return (
+    <>
+      <div className="page-header">
+        <div><h1 className="h-page">Reports</h1><div className="sub">{projectId ? 'Summary, sprint, weekly and monthly reports for one project — download them as PDF or Excel.' : 'All projects at a glance: delivery, schedule, effort, team capacity and support.'}</div></div>
+        <label className="rp-pick"><span>Report for</span>
+          <select className="form-select" value={projectId} onChange={(e) => pick(e.target.value)} aria-label="Report for">
+            <option value="">All projects (portfolio)</option>
+            {['ACTIVE', 'ON_HOLD', 'DRAFT', 'COMPLETED'].map((st) => { const g = list.filter((p) => p.status === st); return g.length ? <optgroup key={st} label={labelize(st)}>{g.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</optgroup> : null; })}
+          </select></label>
+      </div>
+      {projectId ? <ProjectReports key={projectId} projectId={projectId} /> : <Portfolio />}
+    </>
+  );
+}
+
+function Portfolio() {
   const [tab, setTab] = useState('overview');
   const { dash, stats, time } = useReportData();
   const err = dash.error || stats.error || time.error;
   const ready = dash.data && stats.data && time.data;
   return (
     <>
-      <div className="page-header">
-        <div><div className="eyebrow">Updated live · {new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</div><h1 className="h-page">Reports</h1><div className="sub">Delivery health, schedule, effort, team capacity and support performance in one place.</div></div>
-      </div>
       <nav className="tabs" role="tablist" aria-label="Report">{TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{label}</button>)}</nav>
       {err ? <ErrorBox error={err} onRetry={() => { dash.reload(); stats.reload(); time.reload(); }} /> : !ready ? <Loading rows={8} />
         : tab === 'delivery' ? <Delivery d={dash.data} /> : tab === 'team' ? <TeamTime d={dash.data} t={time.data} /> : tab === 'support' ? <Support d={dash.data} s={stats.data} /> : <Overview d={dash.data} s={stats.data} t={time.data} />}

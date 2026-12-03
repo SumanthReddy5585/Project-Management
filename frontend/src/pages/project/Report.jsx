@@ -8,6 +8,13 @@ import { ErrorBox, Loading } from '../../components/ui.jsx';
 import { LineChart } from '../../components/BarChart.jsx';
 import { useProject } from './Workspace.jsx';
 import { ScheduleChip, DaysVar, TaskVarChip, scheduleSentence } from '../../lib/schedule.jsx';
+import { ProjectReports } from '../reports/ProjectReports.jsx';
+
+/** The project's Reports tab: summary, sprint, weekly and monthly reports. */
+export function ProjectReportsTab() {
+  const { project } = useProject();
+  return <ProjectReports projectId={project.id} />;
+}
 
 /** One-page project status report, designed to print to PDF for steering committees / clients. */
 export function StatusReport() {

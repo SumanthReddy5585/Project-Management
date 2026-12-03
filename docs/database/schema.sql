@@ -1,5 +1,6 @@
--- O2 Support Hub — PostgreSQL schema (8 migrations, generated 2026-12-03)
+-- O2 Support Hub — PostgreSQL schema (9 migrations, generated 2026-12-03)
 -- Load into an EMPTY database owned by the app login, e.g.:  psql -U o2app -h localhost -d o2_support_hub -v ON_ERROR_STOP=1 -f schema.sql
+-- Includes the migration history, so the app starts with 'database is up to date'.
 
 --
 -- PostgreSQL database dump
@@ -598,7 +599,10 @@ CREATE TABLE public."KnowledgeArticle" (
     "helpfulYes" integer DEFAULT 0 NOT NULL,
     "helpfulNo" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    "updatedAt" timestamp(3) with time zone NOT NULL
+    "updatedAt" timestamp(3) with time zone NOT NULL,
+    "projectId" uuid,
+    "ticketId" uuid,
+    "fileId" uuid
 );
 
 
@@ -821,6 +825,7 @@ CREATE TABLE public."Sprint" (
     "completedAt" timestamp(3) with time zone,
     "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     version integer DEFAULT 1 NOT NULL,
+    "carriedOver" jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT "Sprint_dates_check" CHECK (("endDate" >= "startDate"))
 );
 
@@ -912,7 +917,9 @@ CREATE TABLE public."Ticket" (
     tags text[] DEFAULT ARRAY[]::text[] NOT NULL,
     "csatRating" integer,
     "csatComment" text,
-    "csatAt" timestamp(3) with time zone
+    "csatAt" timestamp(3) with time zone,
+    "resolutionNote" text,
+    "resolutionFileId" uuid
 );
 
 
@@ -1600,6 +1607,13 @@ CREATE INDEX "KnowledgeArticle_organizationId_published_idx" ON public."Knowledg
 
 
 --
+-- Name: KnowledgeArticle_projectId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "KnowledgeArticle_projectId_idx" ON public."KnowledgeArticle" USING btree ("projectId");
+
+
+--
 -- Name: Membership_organizationId_role_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2064,6 +2078,14 @@ ALTER TABLE ONLY public."KnowledgeArticle"
 
 
 --
+-- Name: KnowledgeArticle KnowledgeArticle_projectId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."KnowledgeArticle"
+    ADD CONSTRAINT "KnowledgeArticle_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES public."Project"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Membership Membership_customerCompanyId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2395,4 +2417,16 @@ ALTER TABLE ONLY public."WorkingCalendar"
 -- PostgreSQL database dump complete
 --
 
+--
+-- Migration history
+--
 
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('3267fca3-6a5b-4979-8820-d6517bcb002c', 'a6cb7fbd831a9dd8cdf604b47850d61477cb7c4f41f9e8a997aa286737f555f1', '2026-12-03 11:29:12.540902+00', '20261117000000_init', NULL, NULL, '2026-12-03 11:29:12.540902+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('30613f85-5feb-49bb-8875-3c3b0854ee5a', '1ef3fbe0ad25e81e8e3dd4ff31be2426a2df16cbd5fb93fbb84e037379e7f276', '2026-12-03 11:29:12.694433+00', '20261118000000_support_desk', NULL, NULL, '2026-12-03 11:29:12.694433+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('c724d093-f459-4f9e-9265-a4d64caae6ac', '7258804def3894affb9df192feaac9dd41c26fe3c2797411fff03cc301c97f97', '2026-12-03 11:29:12.706135+00', '20261118100000_user_profile', NULL, NULL, '2026-12-03 11:29:12.706135+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('175fa19e-981d-4c25-91c7-7ce8f39861e4', '9b20e8ddc00595c70dd40b86b4bf0a21135e0c5fbdffc60d79d4651ed8a9dd93', '2026-12-03 11:29:12.707408+00', '20261118200000_original_plan', NULL, NULL, '2026-12-03 11:29:12.707408+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('65a11148-f7fa-4a2a-88fc-cce5a8b4baae', 'd458a830f5a166e095cde12990ef4257afb132214c584194453174c004117e6f', '2026-12-03 11:29:12.711572+00', '20261119000000_auto_schedule', NULL, NULL, '2026-12-03 11:29:12.711572+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('f2cb8edb-f090-465f-9022-a7d54f27008c', '5074f2b8dd6fce0477fafc7231680364355a2deb1c716ab4d89463e59215e17e', '2026-12-03 11:29:12.71303+00', '20261120000000_project_director', NULL, NULL, '2026-12-03 11:29:12.71303+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('90a39267-3a14-4b64-bef7-38dc79eade59', 'ef4969acb4532821dacdbff62bb6dd66f129a657ce0b451a3887438aa46e52b1', '2026-12-03 11:29:12.714262+00', '20261123000000_designations_project_delete', NULL, NULL, '2026-12-03 11:29:12.714262+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('61b6c9bf-f024-44ac-a903-f56d266e811f', 'd48b86af0e9340bc0249949ccb0079c560ececafe25a3e97f7e0edffffe2ba42', '2026-12-03 11:29:12.716179+00', '20261203000000_sprints', NULL, NULL, '2026-12-03 11:29:12.716179+00', 1);
+INSERT INTO public._prisma_migrations (id, checksum, finished_at, migration_name, logs, rolled_back_at, started_at, applied_steps_count) VALUES ('f3f6493c-6f3d-4f8f-a1c2-4dc8dd7e70f7', '52867aafd78198bb05b7e9fc9330e6c4ee2709917c9d2e138e33cdd29cc911da', '2026-12-03 11:29:12.724493+00', '20261204000000_sprint_review_resolutions_kb', NULL, NULL, '2026-12-03 11:29:12.724493+00', 1);

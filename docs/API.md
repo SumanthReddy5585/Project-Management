@@ -48,13 +48,16 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 `GET|POST /comments?targetType=workItem|discussion&targetId=` · `PATCH|DELETE /comments/:id` · `GET|POST /files` (multipart `files[]`, `targetType`, `targetId`, `visibility`) · `GET /files/:id/download` · `DELETE /files/:id` · `GET /notifications` · `POST /notifications/:id/read` · `POST /notifications/read-all` · `GET /search?q=`
 
 ## Sprints `/projects/:id/sprints`
-`GET /sprints` · `POST /sprints` · `POST /sprints/generate` · `POST /sprints/auto-assign` · `PUT /sprints/assign` · `PATCH|DELETE /sprints/:sprintId` · `POST /sprints/:sprintId/start|complete` · task lists accept `sprintId=<id>|none`
+`GET /sprints` · `POST /sprints` · `POST /sprints/generate` · `POST /sprints/auto-assign` · `PUT /sprints/assign` · `PATCH|DELETE /sprints/:sprintId` · `POST /sprints/:sprintId/start` · `GET /sprints/:sprintId/review` (every task with done/open state, what was moved on, next sprints) · `POST /sprints/:sprintId/carry-over {to: sprintId|'new', itemIds?}` · `POST /sprints/:sprintId/complete` (409 while any task is unfinished) · task lists accept `sprintId=<id>|none`
+
+## Project reports `/projects/:id/reports` (project.viewInternal)
+`GET /reports/options` (sprints, project dates) · `GET /reports/period?from=&to=&kind=week|month|project` (header, KPIs, daily/weekly series, team, phases, milestones, completed/missed/in-progress/blocked/overdue/upcoming tasks, risks, issues) · `GET /reports/sprint/:sprintId` (KPIs, burndown, done/open/moved-on lists, team). PDF and Excel are built in the browser from these payloads.
 
 ## Time `/time`
 `GET /time/week?weekStart=` · `PUT /time/cell` (set the hours of one task on one day) · `POST /time/entries` · `PATCH|DELETE /time/entries/:id` · `POST /time/timesheets/:id/submit` · `GET /time/approvals?status=` · `POST /time/timesheets/:id/approve|reject`
 
 ## Tickets `/tickets`
-`GET /tickets` (status=open|…, priority, type, assigneeId, customerCompanyId, projectId, sla=BREACHED) · `POST /tickets` · `GET|PATCH /tickets/:id` · `POST /tickets/:id/status` · `POST /tickets/:id/messages` (`visibility` PUBLIC|INTERNAL) · `POST /tickets/:id/links` · `DELETE /tickets/:id/links/:workItemId` · `POST /tickets/:id/create-task` · `GET /tickets/export.csv`
+`GET /tickets` (status=open|…, priority, type, assigneeId, customerCompanyId, projectId, sla=BREACHED) · `POST /tickets` · `GET|PATCH /tickets/:id` · `POST /tickets/:id/status` (staff moving to RESOLVED/CLOSED must send `resolutionNote` ≥10 chars and `resolutionFileId` of a file attached to the ticket; this publishes or updates a knowledge-base article) · `POST /tickets/:id/messages` (`visibility` PUBLIC|INTERNAL) · `POST /tickets/:id/links` · `DELETE /tickets/:id/links/:workItemId` · `POST /tickets/:id/create-task` · `GET /tickets/export.csv`
 
 ## Reports
 `GET /dashboard` (role-specific payload: `kind` = management | employee | customer) · `GET /workload?from=&to=` · `GET /reports/portfolio.csv` · `GET /reports/time.csv?from=&to=&projectId=`
@@ -66,14 +69,15 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 
 | Method & path | Who | Purpose |
 |---|---|---|
-| `GET /api/tickets/views` | all | Counts for queue views (`mine`, `unassigned`, `open`, `overdue`, `waiting`, `new`, `resolved`, `all`; clients: `open`, `waiting`, `resolved`, `requested`, `all`) |
+| `GET /api/tickets/views?owner=me|none|all&projectId=` | all | Counts per status group (`groups`: open, progress, waiting, closed, all) and staff cards (`cards`: mine, unassigned, inProgress, breached), plus the legacy view counts |
 | `GET /api/tickets?view=…&tag=…` | all | List a view; `tag` is staff-only |
 | `GET /api/tickets/stats` | staff | Dashboard metrics: open/unassigned/breached/at-risk, 14-day created vs resolved, avg first reply & resolution, SLA compliance (30d), CSAT (90d), workload by agent and client |
 | `POST /api/tickets/bulk` | staff | `{ids, assigneeId?, priority?, status?, addTag?}`; illegal status moves are skipped and reported |
 | `PATCH /api/tickets/:id` | staff | Now also accepts `tags` |
 | `POST /api/tickets/:id/csat` | requester | `{rating 1–5, comment?}` once the ticket is resolved or closed |
 | `GET/POST/PATCH/DELETE /api/canned-responses` | staff | Saved replies; placeholders `{{requester}} {{number}} {{agent}} {{subject}}` are filled in the browser |
-| `GET /api/kb/articles?q=&category=` | all | Clients see published `PUBLIC` articles only; search matches every word in any order |
+| `GET /api/kb/articles?q=&category=&projectId=|none&authorId=&kind=documents|articles|resolutions` | all | Clients see published `PUBLIC` articles that are general or belong to their own company's projects; returns filter lists (categories, authors, projects) |
+| `GET/POST /api/kb/articles/:id/file` | all · staff | Download / upload (multipart `file`) the article's document |
 | `GET /api/kb/articles/:id` · `POST …/feedback` | all | Read (counts a view) and vote helpful / not helpful |
 | `POST/PATCH /api/kb/articles` · `DELETE` | staff · managers | Write and publish; delete is managers only |
 | `GET /api/events` | all | Server-Sent Events: `{type, ticketId?, projectId?, self}` — ids only, filtered per user |

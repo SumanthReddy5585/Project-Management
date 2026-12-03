@@ -3,8 +3,7 @@ import { useLive } from '../../lib/live.js';
 import { ProjectActions } from './Actions.jsx';
 import { Link, NavLink, Outlet, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
-import { Settings, Globe, Lock, LayoutDashboard, ListChecks, Columns3, Table2, GanttChart, CalendarDays, ClipboardCheck, ChevronDown, FileText, MessagesSquare, ShieldAlert, Users, History, FolderOpen, Rows3 } from 'lucide-react';
-import { rememberProject } from '../../components/Layout.jsx';
+import { Settings, Globe, Lock, LayoutDashboard, ListChecks, Columns3, Table2, GanttChart, CalendarDays, ClipboardCheck, ChevronDown, FileText, MessagesSquare, ShieldAlert, Users, History, FolderOpen, Rows3, BarChart3 } from 'lucide-react';
 import { get } from '../../api/client.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useAuth, projectCan } from '../../auth/AuthContext.jsx';
@@ -35,7 +34,6 @@ export default function ProjectWorkspace() {
   const sc = !isCustomer ? p.schedule : null;
   return (
     <Ctx.Provider value={{ project: p, reload, can, people, assignable, openItem }}>
-      <Remember project={p} />
       <nav className="crumbs no-print" aria-label="Breadcrumb"><Link to="/projects">Projects</Link><span className="sep">/</span><span>{p.name}</span></nav>
       <div className="proj-head no-print" style={{ '--pc': projectColor(p.code) }}>
         <ProjectChip code={p.code} size={32} />
@@ -65,11 +63,6 @@ export default function ProjectWorkspace() {
   );
 }
 
-function Remember({ project }) {
-  useEffect(() => { rememberProject(project); }, [project.id, project.name]); // eslint-disable-line react-hooks/exhaustive-deps
-  return null;
-}
-
 // Task views live under one "Tasks" tab with a view switcher.
 export const TASK_VIEWS = [['list', 'List', Table2], ['timeline', 'Timeline', GanttChart], ['board', 'Board', Columns3], ['calendar', 'Calendar', CalendarDays]];
 /** Until the director approves the plan, only the set-up parts of a project are open. */
@@ -94,9 +87,9 @@ function ProjectTabs({ base, p, can, isCustomer }) {
   const inTasks = TASK_VIEWS.some(([k]) => k === sub) || sub === 'tasks';
   const main = isCustomer
     ? [['', 'Summary', LayoutDashboard], ['tasks', 'Tasks', Rows3], ['calendar', 'Calendar', CalendarDays], ['approvals', 'Approvals', ClipboardCheck], ['updates', 'Updates', MessagesSquare], ['files', 'Files', FolderOpen]]
-    : [['', 'Summary', LayoutDashboard], ['plan', p.planApprovedAt ? 'Plan vs original' : 'Plan (not approved)', ListChecks], ['list', 'Tasks', Rows3], ['approvals', 'Approvals', ClipboardCheck]];
+    : [['', 'Summary', LayoutDashboard], ['plan', p.planApprovedAt ? 'Plan vs original' : 'Plan (not approved)', ListChecks], ['list', 'Tasks', Rows3], ['approvals', 'Approvals', ClipboardCheck], ['reports', 'Reports', BarChart3]];
   const more = isCustomer ? [] : [['files', 'Files', FolderOpen], ['updates', 'Updates', MessagesSquare], ...(can('register.view') ? [['risks', 'Risks & issues', ShieldAlert]] : []),
-    ['team', `Team (${p.members.filter((m) => m.role !== 'CUSTOMER').length})`, Users], ['activity', 'Activity', History], ['report', 'Status report', FileText]];
+    ['team', `Team (${p.members.filter((m) => m.role !== 'CUSTOMER').length})`, Users], ['activity', 'Activity', History], ['report', 'One-page status report', FileText]];
   const inMore = more.find(([to]) => to && loc.pathname.startsWith(path(to)));
   const lockTip = 'Opens once the project director approves the plan';
   return (

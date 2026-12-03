@@ -63,8 +63,21 @@ Sprints are time-boxes inside a project (`Sprint`: number, name, goal, start/end
 - **Create for the whole project** (`POST /sprints/generate`, 1–6 weeks): back-to-back sprints, Monday to Friday, from the project start (or from this week if the project is already under way) to the later of the planned project end and the latest task finish; at most 60. Then tasks are placed automatically.
 - **Automatic placement** (`POST /sprints/auto-assign`): each unfinished task without a sprint goes to the sprint containing its planned start (the weekend after a sprint still counts). Unfinished tasks that start before the first sprint go into the first sprint. Done and cancelled tasks are left alone.
 - **Moving a task** (`PUT /sprints/assign`) also moves its sub-tasks that were in the same sprint. Completed sprints cannot receive work.
-- **Start** needs an approved plan and no other running sprint (one running sprint per project, enforced by a partial unique index). **Complete** moves unfinished work to a planned sprint of your choice or out of sprints.
+- **Start** needs an approved plan and no other running sprint (one running sprint per project, enforced by a partial unique index). **Complete** is refused while any task in the sprint is unfinished. The sprint review lists every task (unfinished ones in red); unfinished tasks are first moved to a planned sprint or to a new next sprint (same length, starting the Monday after the last sprint), and each move is recorded in `Sprint.carriedOver`.
 - Sprint card figures: tasks, done, and estimated hours of the tasks in the sprint.
+
+## Project reports (`routes/projectReports.js`)
+
+- **Weekly / monthly / project summary** cover a date range. *Completed* = tasks whose actual finish is in the range; *planned in period* = tasks due in the range; *on time* = finished on or before their due date; *missed* = due in the range and not finished, or finished after the due date. Hours and billable hours come from time entries in the range. The chart is per day for ranges up to 31 days, otherwise per week.
+- **Sprint report**: committed = tasks in the sprint plus tasks moved out of it; completion = done ÷ committed; burndown = tasks still open at the end of each working day against a straight ideal line.
+
+## Ticket resolution documents
+
+Staff resolving or closing a ticket must add a short note and a document attached to that ticket. The note and document are published as an internal knowledge-base article ("How we solved: …", category Resolutions, linked to the ticket's project); resolving again updates the same article, reopening clears the ticket's resolution fields.
+
+## Who sees which ticket
+
+Admins: all. Managers: tickets they're assigned or requested, tickets of their projects, and tickets with no project. Everyone else: tickets assigned to or requested by them, all tickets of projects they manage or direct, and unassigned tickets of their other projects.
 
 ## Budget consumption
 

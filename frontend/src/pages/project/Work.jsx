@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { Plus, ChevronRight, ChevronDown, Download, Lock, AlertTriangle, Flag, ListChecks, X, Upload } from 'lucide-react';
+import { Plus, ChevronRight, ChevronDown, Download, Lock, AlertTriangle, Flag, ListChecks, X } from 'lucide-react';
 import { get, post, patch, download } from '../../api/client.js';
 import { useLive } from '../../lib/live.js';
 import { useLoad, useDebounced } from '../../lib/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { labelize, todayISO } from '../../lib/format.js';
 import { setDone } from '../../lib/tasks.js';
-import { Avatar, CheckButton, DueChip, Empty, ErrorBox, Field, Loading, Meter, Modal, PriorityBadge, PriorityIcon, TypeIcon, Segmented, Select, StatusBadge, fieldErrors, useToast, Card } from '../../components/ui.jsx';
+import { Avatar, CheckButton, DueChip, Empty, ErrorBox, Field, Loading,  Modal,  PriorityIcon, TypeIcon, Segmented, Select, StatusBadge, fieldErrors, useToast, Card } from '../../components/ui.jsx';
 import { useProject } from './Workspace.jsx';
 import { Timeline, CalendarView } from './Schedule.jsx';
 import { TaskGrid } from './Grid.jsx';
+import { SprintReview } from './SprintReview.jsx';
 
 const STATUSES = ['TODO', 'IN_PROGRESS', 'BLOCKED', 'IN_REVIEW', 'DONE', 'CANCELLED'];
 const CHILD_TYPES = { root: ['TASK', 'MODULE', 'MILESTONE'], MODULE: ['TASK', 'MILESTONE'], TASK: ['SUBTASK'] };
@@ -206,6 +207,7 @@ export function Board() {
   // the board shows the running sprint by default
   const sprintSel = spr ?? (sprints.find((x) => x.status === 'ACTIVE')?.id || '');
   const curSprint = sprints.find((x) => x.id === sprintSel);
+  const [reviewing, setReviewing] = useState(null);
   const names = new Map(people.map((m) => [m.id, m.name]));
   const phase = new Map(project.phases.map((ph) => [ph.id, ph.name]));
   const move = async (id, status) => {
@@ -239,7 +241,9 @@ export function Board() {
         {curSprint.goal && <span className="text-muted">· {curSprint.goal}</span>}
         <span className="ms-auto">{curSprint.status === 'COMPLETED' ? 'Completed' : curSprint.status === 'PLANNED' ? 'Not started' : daysLeft >= 0 ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : `${-daysLeft} days over`}</span>
         <span className="sp-meter"><span style={{ width: `${curSprint.tasks ? (curSprint.done / curSprint.tasks) * 100 : 0}%` }} /></span><span className="small">{curSprint.done}/{curSprint.tasks} done</span>
+        {(curSprint.status === 'COMPLETED' || (curSprint.status === 'ACTIVE' && sp.data?.canManage)) && <button className="btn btn-sm btn-light" onClick={() => setReviewing(curSprint.id)}>{curSprint.status === 'ACTIVE' ? 'Complete sprint' : 'Sprint review'}</button>}
       </div>}
+      {reviewing && <SprintReview projectId={project.id} code={project.code} sprintId={reviewing} onClose={() => setReviewing(null)} onChanged={() => { sp.reload({ silent: true }); reload?.({ silent: true }); }} />}
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : (
         <div className="board">{cols.map((s) => {

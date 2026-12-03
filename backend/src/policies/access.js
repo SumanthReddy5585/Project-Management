@@ -61,9 +61,14 @@ export async function ticketsWhere(auth) {
   const base = { organizationId: auth.orgId };
   if (auth.isCustomer) return { ...base, customerCompanyId: auth.customerCompanyId ?? '00000000-0000-0000-0000-000000000000' };
   if (orgCan(auth, 'ticket.viewAll')) return base;
-  // project by project: tickets of the projects you are on, plus your own; managers also triage tickets not yet tied to a project
-  const mine = await prisma.projectMember.findMany({ where: { userId: auth.userId, role: { not: 'CUSTOMER' }, project: { organizationId: auth.orgId } }, select: { projectId: true } });
-  return { ...base, OR: [{ assigneeId: auth.userId }, { requesterId: auth.userId }, { projectId: { in: mine.map((m) => m.projectId) } }, ...(auth.orgRole === 'MANAGER' ? [{ projectId: null }] : [])] };
+  // Project by project. Managers see every ticket of the projects they are on (and triage tickets not yet tied to a project).
+  // Team members see the tickets assigned to them, the unassigned tickets of their projects and the tickets they raised;
+  // on a project they lead (project manager or director) they see all of its tickets.
+  const mine = await prisma.projectMember.findMany({ where: { userId: auth.userId, role: { not: 'CUSTOMER' }, project: { organizationId: auth.orgId } }, select: { projectId: true, role: true } });
+  const all = mine.map((m) => m.projectId);
+  if (auth.orgRole === 'MANAGER') return { ...base, OR: [{ assigneeId: auth.userId }, { requesterId: auth.userId }, { projectId: { in: all } }, { projectId: null }] };
+  const led = mine.filter((m) => ['MANAGER', 'DIRECTOR'].includes(m.role)).map((m) => m.projectId);
+  return { ...base, OR: [{ assigneeId: auth.userId }, { requesterId: auth.userId }, { projectId: { in: led } }, { projectId: { in: all }, assigneeId: null }] };
 }
 
 export async function ticketAccess(auth, ticketId) {

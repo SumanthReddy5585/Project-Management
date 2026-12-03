@@ -182,21 +182,86 @@ r.post('/sprints/:sprintId/start', async (req, res) => {
   res.json({ ok: true, data: await list(a.project.id) });
 });
 
-/** Close the running sprint; unfinished work moves to the next sprint, or back to "no sprint". */
+const UNFINISHED = { notIn: ['DONE', 'CANCELLED'] };
+
+/** Everything needed to review a sprint before closing it: its tasks, which are done, which are still open. */
+r.get('/sprints/:sprintId/review', async (req, res) => {
+  const a = await load(req);
+  const s = await sprintOf(a, req.params.sprintId);
+  const items = await prisma.workItem.findMany({
+    where: { sprintId: s.id, type: { in: ['TASK', 'SUBTASK'] } },
+    orderBy: [{ status: 'asc' }, { number: 'asc' }],
+    select: { id: true, number: true, title: true, type: true, status: true, estimateHours: true, plannedFinish: true, actualFinish: true,
+      parent: { select: { title: true } }, assigneeId: true },
+  });
+  const logged = await prisma.timeEntry.groupBy({ by: ['workItemId'], where: { workItemId: { in: items.map((i) => i.id) } }, _sum: { hours: true } });
+  const hrs = new Map(logged.map((l) => [l.workItemId, Number(l._sum.hours ?? 0)]));
+  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(items.map((i) => i.assigneeId).filter(Boolean))] } }, select: { id: true, name: true } })).map((u) => [u.id, u]));
+  const tasks = items.map((i) => ({ id: i.id, number: i.number, title: i.title, type: i.type, status: i.status, parentTitle: i.parent?.title ?? null,
+    assignee: people.get(i.assigneeId) ?? null, estimateHours: i.estimateHours == null ? null : Number(i.estimateHours), loggedHours: hrs.get(i.id) ?? 0,
+    plannedFinish: fmtDate(i.plannedFinish), actualFinish: fmtDate(i.actualFinish), done: i.status === 'DONE', cancelled: i.status === 'CANCELLED' }));
+  const later = await prisma.sprint.findMany({ where: { projectId: a.project.id, status: 'PLANNED', id: { not: s.id } }, orderBy: { startDate: 'asc' } });
+  const counted = tasks.filter((t) => !t.cancelled);
+  const carried = Array.isArray(s.carriedOver) ? s.carriedOver : [];
+  const cw = new Map((await prisma.workItem.findMany({ where: { id: { in: carried.map((c) => c.id) } }, select: { id: true, number: true, title: true, status: true, assigneeId: true } })).map((w) => [w.id, w]));
+  res.json({
+    sprint: out(s, { tasks: counted.length, done: counted.filter((t) => t.done).length }),
+    tasks, pending: counted.filter((t) => !t.done).length,
+    carriedOver: carried.filter((c) => cw.has(c.id)).map((c) => ({ ...c, number: cw.get(c.id).number, title: cw.get(c.id).title, statusNow: cw.get(c.id).status })),
+    nextSprints: later.filter((x) => fmtDate(x.startDate) >= fmtDate(s.startDate)).map((x) => out(x)),
+    canManage: a.can('work.editAny') && !READ_ONLY_PROJECT.has(a.project.status),
+  });
+});
+
+/**
+ * Move the unfinished tasks of a sprint to a later planned sprint ("new" creates the next sprint, same length).
+ * Only after this can the sprint be completed.
+ */
+r.post('/sprints/:sprintId/carry-over', async (req, res) => {
+  const a = await load(req, true);
+  const s = await sprintOf(a, req.params.sprintId);
+  if (s.status === 'COMPLETED') throw badRequest(`${s.name} is already completed`);
+  const { to, itemIds } = parse(z.object({ to: z.union([uuid, z.literal('new')]), itemIds: z.array(uuid).max(500).optional() }), req.body ?? {});
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'sprint:' + a.project.id}))`;
+    let target;
+    if (to === 'new') {
+      const last = await tx.sprint.findFirst({ where: { projectId: a.project.id }, orderBy: { endDate: 'desc' } });
+      const days = Math.round((s.endDate - s.startDate) / 86400000);
+      let start = addDays(fmtDate(last.endDate), 1);
+      while (new Date(`${start}T00:00:00Z`).getUTCDay() !== 1) start = addDays(start, 1);
+      const number = await nextNumber(tx, a.project.id);
+      target = await tx.sprint.create({ data: { projectId: a.project.id, number, name: `Sprint ${number}`, startDate: toDate(start), endDate: toDate(addDays(start, days)) } });
+    } else {
+      target = await tx.sprint.findFirst({ where: { id: to, projectId: a.project.id } });
+      if (!target || target.id === s.id) throw badRequest('Choose another sprint');
+      if (target.status !== 'PLANNED') throw badRequest(`Unfinished work can only move to a planned sprint; ${target.name} is ${target.status.toLowerCase()}`);
+    }
+    const open = await tx.workItem.findMany({ where: { sprintId: s.id, status: UNFINISHED, ...(itemIds && { id: { in: itemIds } }) }, select: { id: true, status: true } });
+    if (!open.length) throw badRequest('There are no unfinished tasks to move');
+    await tx.workItem.updateMany({ where: { id: { in: open.map((i) => i.id) } }, data: { sprintId: target.id, version: { increment: 1 } } });
+    const at = new Date().toISOString();
+    const prev = Array.isArray(s.carriedOver) ? s.carriedOver.filter((c) => !open.some((o) => o.id === c.id)) : [];
+    await tx.sprint.update({ where: { id: s.id }, data: { carriedOver: [...prev, ...open.map((o) => ({ id: o.id, status: o.status, toSprintId: target.id, toName: target.name, at }))], version: { increment: 1 } } });
+    await audit(tx, req.auth, { action: 'sprint.carried_over', entityType: 'Sprint', entityId: s.id, projectId: a.project.id, metadata: { name: s.name, moved: open.length, to: target.name } }, req.ip);
+    return { moved: open.length, to: out(target) };
+  });
+  res.json(result);
+});
+
+/** Close the running sprint. Every task in it must be done (or cancelled); move the rest to another sprint first. */
 r.post('/sprints/:sprintId/complete', async (req, res) => {
   const a = await load(req, true);
   const s = await sprintOf(a, req.params.sprintId);
-  if (s.status !== 'ACTIVE') throw badRequest(`Only the running sprint can be completed`);
-  const { moveTo } = parse(z.object({ moveTo: z.union([uuid, z.literal('none')]).default('none') }), req.body ?? {});
-  const target = moveTo === 'none' ? null : await prisma.sprint.findFirst({ where: { id: moveTo, projectId: a.project.id, status: 'PLANNED' } });
-  if (moveTo !== 'none' && !target) throw badRequest('Choose a planned sprint to move the unfinished work to');
-  const moved = await prisma.$transaction(async (tx) => {
-    const m = await tx.workItem.updateMany({ where: { sprintId: s.id, status: { notIn: ['DONE', 'CANCELLED'] } }, data: { sprintId: target?.id ?? null, version: { increment: 1 } } });
-    await tx.sprint.update({ where: { id: s.id }, data: { status: 'COMPLETED', completedAt: new Date(), version: { increment: 1 } } });
-    await audit(tx, req.auth, { action: 'sprint.completed', entityType: 'Sprint', entityId: s.id, projectId: a.project.id, metadata: { name: s.name, moved: m.count, to: target?.name ?? null } }, req.ip);
-    return m.count;
+  if (s.status !== 'ACTIVE') throw badRequest('Only the running sprint can be completed');
+  const open = await prisma.workItem.count({ where: { sprintId: s.id, status: UNFINISHED } });
+  if (open) throw conflict(`${open} task${open === 1 ? ' is' : 's are'} not finished. Move ${open === 1 ? 'it' : 'them'} to the next sprint before completing ${s.name}.`, { pending: open });
+  await prisma.$transaction(async (tx) => {
+    const n = await tx.sprint.updateMany({ where: { id: s.id, status: 'ACTIVE' }, data: { status: 'COMPLETED', completedAt: new Date(), version: { increment: 1 } } });
+    if (!n.count) throw conflict('This sprint was changed by someone else. Reload and try again.');
+    await audit(tx, req.auth, { action: 'sprint.completed', entityType: 'Sprint', entityId: s.id, projectId: a.project.id, metadata: { name: s.name, carriedOver: (s.carriedOver || []).length } }, req.ip);
   });
-  res.json({ ok: true, moved, data: await list(a.project.id) });
+  res.json({ ok: true, data: await list(a.project.id) });
 });
 
 export default r;

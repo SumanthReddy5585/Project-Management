@@ -15,7 +15,7 @@ import { Overview } from './pages/project/Overview.jsx';
 import { TasksTab, BoardTab, ListTab, TimelineTab, CalendarTab } from './pages/project/Work.jsx';
 import { Deliverables, UpdatesTab, ProjectFiles } from './pages/project/Engagement.jsx';
 import { Registers, Team, ProjectSettings, Activity } from './pages/project/Manage.jsx';
-import { StatusReport } from './pages/project/Report.jsx';
+import { StatusReport, ProjectReportsTab } from './pages/project/Report.jsx';
 import { PlanTab } from './pages/project/Plan.jsx';
 import ResourcePlanner from './pages/Planner.jsx';
 import { TicketsList, TicketDetail } from './pages/Tickets.jsx';
@@ -69,6 +69,7 @@ export default function App() {
                 <Route path="settings" element={<ProjectSettings />} />
                 <Route path="activity" element={<Activity />} />
                 <Route path="report" element={<StatusReport />} />
+                <Route path="reports" element={<ProjectReportsTab />} />
                 <Route path="board" element={<BoardTab />} />
                 <Route path="list" element={<ListTab />} />
                 <Route path="timeline" element={<TimelineTab />} />

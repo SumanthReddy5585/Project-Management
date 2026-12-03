@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, CheckCircle2, AlertTriangle, XCircle, Plus, Flag, ClipboardCheck, GanttChart, Info, ArrowRight, ListChecks, Send, Undo2, Hourglass, UserCheck } from 'lucide-react';
+import { Lock, CheckCircle2, AlertTriangle, XCircle,  Flag, ClipboardCheck, GanttChart, Info, ArrowRight, ListChecks, Send, Undo2, Hourglass, UserCheck } from 'lucide-react';
 import { get, post } from '../../api/client.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useLive, emitLocal } from '../../lib/live.js';
 import { fmtDate, fmtMoney } from '../../lib/format.js';
-import { Avatar, Card, ErrorBox, Field, Loading, Modal, Notice, useToast, fieldErrors, Empty } from '../../components/ui.jsx';
+import { Avatar, Card, ErrorBox, Field, Loading, Modal, Notice, useToast,  Empty } from '../../components/ui.jsx';
 import { TaskVarChip, DaysVar, diffText, verdict, TASK_GROUPS } from '../../lib/schedule.jsx';
 import { PlanBuilder, ProjectSprints } from './PlanBuilder.jsx';
 import { useProject } from './Workspace.jsx';

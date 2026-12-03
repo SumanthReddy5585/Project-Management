@@ -102,7 +102,11 @@ test.describe.serial('manager → client → request workflow', () => {
     // the director approves and locks it
     const dctx = await browser.newContext(); const dir = await dctx.newPage();
     await login(dir, 'director@demo.local');
-    await expect(dir.locator('.approvals-card')).toContainText(`E2E Portal ${code}`);
+    const attention = dir.locator('.db-att');
+    await expect(attention).toBeVisible();
+    const showAll = attention.getByRole('button', { name: /Show all/ });
+    if (await showAll.count()) await showAll.click();
+    await expect(attention).toContainText(`E2E Portal ${code}`);
     await dir.goto(planUrl);
     await dir.getByRole('button', { name: 'Approve & lock plan' }).click();
     await dir.getByRole('dialog').getByRole('button', { name: 'Approve & lock' }).click();
@@ -185,8 +189,15 @@ test.describe.serial('manager → client → request workflow', () => {
     const agent = await browser.newPage();
     await login(agent, 'manager@demo.local');
     await agent.goto(ticketUrl);
-    await agent.getByRole('button', { name: 'Resolve' }).click();
+    await agent.getByRole('button', { name: 'Resolve', exact: true }).click();
+    // Resolving needs a short note and a resolution document.
+    const dlg = agent.getByRole('dialog');
+    await dlg.getByLabel('How was it solved?').fill('Cleared the stale session on the auth proxy and asked the user to sign in again.');
+    await dlg.locator('input[type=file]').setInputFiles({ name: `resolution-${code}.txt`, mimeType: 'text/plain', buffer: Buffer.from('Root cause: stale session on the auth proxy. Fix: cleared it.') });
+    await expect(dlg.getByText(`resolution-${code}.txt`)).toBeVisible();
+    await dlg.getByRole('button', { name: 'Resolve ticket' }).click();
     await expect(agent.locator('.ticket-head').getByText('Resolved')).toBeVisible();
+    await expect(agent.getByText(/knowledge base/i).first()).toBeVisible();
     await agent.close();
     const client = await browser.newPage();
     await login(client, 'customer@demo.local');

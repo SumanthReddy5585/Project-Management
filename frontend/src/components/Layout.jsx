@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Inbox, BookOpen, FolderKanban, CheckSquare, Clock, Users, Settings, Bell, Search, LogOut, BarChart3, Plus, LifeBuoy, FilePlus2, Timer, Home, CheckCircle2, CalendarRange, PanelLeft, HelpCircle, UserRound, ChevronDown, LayoutGrid, LayoutDashboard, UserCheck } from 'lucide-react';
+import { Inbox, BookOpen, FolderKanban, CheckSquare, Clock, Users, Settings, Bell, Search, LogOut, BarChart3, Plus, LifeBuoy, FilePlus2, Timer, Home, CheckCircle2, CalendarRange, PanelLeft, HelpCircle, UserRound, ChevronDown,  LayoutDashboard, UserCheck } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { get, post } from '../api/client.js';
 import { useDebounced } from '../lib/hooks.js';
 import { fmtRelative, labelize } from '../lib/format.js';
 import { connectLive, disconnectLive, useLive, useLiveStatus } from '../lib/live.js';
-import { Avatar, StatusBadge, ProjectDot, ProjectChip, useToast } from './ui.jsx';
+import { Avatar, StatusBadge, ProjectDot,  useToast } from './ui.jsx';
 
 export const APP_NAME = 'O2 Support Hub';
 export const BrandMark = () => <img src="/logo-mark.png" className="brand-mark-img" alt="" aria-hidden="true" />;
@@ -135,37 +135,6 @@ function ProfileMenu() {
   );
 }
 
-// Recently opened projects, remembered in this browser (Workspace records each visit).
-const RECENT_KEY = 'o2.recentProjects';
-export function rememberProject(p) {
-  try {
-    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').filter((x) => x.id !== p.id);
-    localStorage.setItem(RECENT_KEY, JSON.stringify([{ id: p.id, code: p.code, name: p.name }, ...list].slice(0, 6)));
-    window.dispatchEvent(new Event('o2-recent'));
-  } catch { /* storage unavailable */ }
-}
-function useRecentProjects() {
-  const read = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch { return []; } };
-  const [list, setList] = useState(read);
-  useEffect(() => { const on = () => setList(read()); window.addEventListener('o2-recent', on); return () => window.removeEventListener('o2-recent', on); }, []);
-  return list;
-}
-
-function SideProjects() {
-  const recent = useRecentProjects();
-  const { role } = useAuth();
-  const loc = useLocation();
-  const [fallback, setFallback] = useState([]);
-  useEffect(() => { if (!recent.length) get('/projects', { pageSize: 5, status: 'ACTIVE,ON_HOLD,DRAFT' }).then((r) => setFallback(r.data || [])).catch(() => {}); }, [recent.length]);
-  const list = (recent.length ? recent : fallback).slice(0, 5);
-  const manager = ['ADMIN', 'MANAGER'].includes(role);
-  return <>
-    <div className="sec"><span>Recent projects</span><span className="d-inline-flex gap-1"><Link to="/projects" aria-label="All projects" title="All projects"><LayoutGrid size={14} /></Link>{manager && <Link to="/projects?new=1" aria-label="New project" title="New project"><Plus size={14} /></Link>}</span></div>
-    {list.map((p) => <NavLink key={p.id} to={`/projects/${p.id}`} className={() => `nav-item proj-item ${loc.pathname.startsWith(`/projects/${p.id}`) ? 'active' : ''}`}><ProjectChip code={p.code} size={20} /><span className="truncate">{p.name}</span></NavLink>)}
-    {!list.length && <div className="small text-muted px-2 py-1">No projects yet.</div>}
-  </>;
-}
-
 const PAGES = [
   [/^\/$/, 'Dashboard', LayoutDashboard], [/^\/my-tasks/, 'Assigned to me', CheckSquare], [/^\/projects\/[^/]+/, 'Projects', FolderKanban], [/^\/projects/, 'Projects', FolderKanban],
   [/^\/tickets/, 'Queues', Inbox], [/^\/kb/, 'Knowledge base', BookOpen], [/^\/time/, 'Timesheets', Clock], [/^\/reports/, 'Reports', BarChart3],
@@ -229,7 +198,6 @@ export default function Layout() {
             <NavItem to="/my-tasks" icon={UserCheck}>Assigned to me</NavItem>
             <NavItem to="/projects" icon={FolderKanban} end>Projects</NavItem>
             <NavItem to="/time" icon={Clock}>Timesheets</NavItem>
-            <SideProjects />
             {manager && <><div className="sec">Planning</div>
             <NavItem to="/planner" icon={CalendarRange}>Resource planner</NavItem>
             <NavItem to="/reports" icon={BarChart3}>Reports</NavItem></>}

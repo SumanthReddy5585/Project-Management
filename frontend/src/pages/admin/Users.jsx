@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Plus, Copy, KeyRound, Link2, UserPlus, Search, ShieldCheck, Briefcase, Users as UsersIcon, Building2, Mail, CheckCircle2, Stamp } from 'lucide-react';
+import { Copy, KeyRound, Link2, UserPlus, Search, ShieldCheck, Briefcase, Users as UsersIcon, Building2, Mail, CheckCircle2, Stamp } from 'lucide-react';
 import { get, post, patch, del } from '../../api/client.js';
 import { useLoad, useDebounced } from '../../lib/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { fmtDateTime, fmtRelative, labelize } from '../../lib/format.js';
-import { Avatar, Card, ConfirmButton, Empty, ErrorBox, Field, Loading, Modal, Notice, Pagination, Pill, Select, useToast, fieldErrors } from '../../components/ui.jsx';
+import { Avatar, Card, ConfirmButton, Empty, ErrorBox, Field, Loading, Modal, Notice, Pagination, Pill, Select, useToast } from '../../components/ui.jsx';
 
 // Access levels. "Project director" is a manager with the director designation: only directors appear in
 // the project director list, and only project managers in the project manager list.

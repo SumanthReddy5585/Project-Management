@@ -530,7 +530,7 @@ describe('sprints and the weekly timesheet grid', () => {
     expect(list.data[0]).toMatchObject({ tasks: 1, done: 0, hours: 12 });
     expect(list.unplanned).toBe(1);
   });
-  it('starts a sprint only on an approved plan, one at a time, and completes it moving unfinished work on', async () => {
+  it('starts a sprint only on an approved plan, one at a time, and completes it only after unfinished work has moved on', async () => {
     const list = (await pm.get(`/api/projects/${S.id}/sprints`)).data;
     await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`), 400); // plan not approved
     await approve(S.id);
@@ -538,11 +538,27 @@ describe('sprints and the weekly timesheet grid', () => {
     await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`);
     await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[1].id}/start`), 400); // one at a time
     await expectStatus(pm.del(`/api/projects/${S.id}/sprints/${list[0].id}`), 400); // running sprints are not deleted
-    const c = await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/complete`, { moveTo: list[1].id });
-    expect(c.moved).toBe(1);
+    // the review lists the sprint's tasks; the open one blocks completion
+    const rv = await pm.get(`/api/projects/${S.id}/sprints/${list[0].id}/review`);
+    expect(rv.pending).toBe(1);
+    expect(rv.tasks.map((t) => [t.title, t.done])).toEqual([['Design', false]]);
+    expect(rv.nextSprints[0].id).toBe(list[1].id);
+    await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/complete`), 409);
+    await expectStatus(dev.post(`/api/projects/${S.id}/sprints/${list[0].id}/carry-over`, { to: list[1].id }), 403); // members cannot
+    const co = await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/carry-over`, { to: list[1].id });
+    expect(co).toMatchObject({ moved: 1, to: { id: list[1].id } });
+    const rv2 = await pm.get(`/api/projects/${S.id}/sprints/${list[0].id}/review`);
+    expect(rv2.pending).toBe(0);
+    expect(rv2.carriedOver).toEqual([expect.objectContaining({ id: t1.id, toName: list[1].name })]);
+    const c = await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/complete`);
     expect(c.data[0].status).toBe('COMPLETED');
     expect(c.data[1].tasks).toBe(1);
-    await pm.del(`/api/projects/${S.id}/sprints/${list[3]?.id ?? list[2].id}`);
+    // "new" creates the next sprint right after the last one
+    await pm.post(`/api/projects/${S.id}/sprints/${list[1].id}/start`);
+    const co2 = await pm.post(`/api/projects/${S.id}/sprints/${list[1].id}/carry-over`, { to: 'new' });
+    expect(co2.to.number).toBe(Math.max(...list.map((x) => x.number)) + 1);
+    expect(new Date(`${co2.to.startDate}T00:00:00Z`).getUTCDay()).toBe(1);
+    await pm.del(`/api/projects/${S.id}/sprints/${co2.to.id}`);
   });
   it('sets hours cell by cell in the weekly grid, merges duplicates and locks after submit', async () => {
     const wk = await dev.get(`/api/time/week?weekStart=${plus(0)}`);

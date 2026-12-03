@@ -27,6 +27,33 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: con
 const TARGETS = z.enum(['workItem', 'ticket', 'project', 'deliverableVersion']);
 const safeName = (n) => path.basename(n).replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 200) || 'file';
 
+/** Check an uploaded file (allowed type, content matches the extension), store it and record it. */
+export async function saveUpload(auth, f, data) {
+  const name = safeName(Buffer.from(f.originalname, 'latin1').toString('utf8'));
+  const mime = TYPES[path.extname(name).toLowerCase()];
+  if (!mime) throw badRequest(`${name}: file type not allowed`);
+  const sig = MAGIC[mime];
+  if (sig && !sig.every((byte, i) => f.buffer[i] === byte)) throw badRequest(`${name}: content does not match its extension`);
+  if (/officedocument/.test(mime) && !(f.buffer[0] === 0x50 && f.buffer[1] === 0x4b)) throw badRequest(`${name}: content does not match its extension`);
+  const { key, sha256 } = await storage.put(f.buffer);
+  try {
+    return await prisma.fileObject.create({ data: { organizationId: auth.orgId, storageKey: key, originalName: name, mimeType: mime, size: f.size, sha256, uploadedById: auth.userId, visibility: 'INTERNAL', ...data } });
+  } catch (e) { await storage.remove(key); throw e; }
+}
+
+/** Stream a stored file to the browser safely (download unless it is a type we show inline). */
+export async function sendFile(req, res, f) {
+  if (!(await storage.stat(f.storageKey))) { req.log.error({ fileId: f.id }, 'file bytes missing from storage'); throw notFound('File content'); }
+  const inline = req.query.inline === '1' && INLINE.has(f.mimeType);
+  res.set({
+    'Content-Type': inline ? f.mimeType : 'application/octet-stream', 'Content-Length': String(f.size), 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, no-store',
+    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.originalName.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.originalName)}`,
+  });
+  storage.open(f.storageKey).on('error', (e) => { req.log.error({ err: e }, 'stream failed'); res.destroy(); }).pipe(res);
+}
+export const uploadMiddleware = upload;
+
 r.post('/', upload.array('files', 5), async (req, res) => {
   const b = parse(z.object({ targetType: TARGETS, targetId: uuid, visibility: z.enum(['INTERNAL', 'PUBLIC']).default('INTERNAL') }), req.body);
   if (!req.files?.length) throw badRequest('Attach at least one file');
@@ -36,18 +63,9 @@ r.post('/', upload.array('files', 5), async (req, res) => {
   if (visibility === 'PUBLIC' && !t.canUploadPublic) throw forbidden(b.targetType === 'workItem' ? 'This item is not shared with the customer; upload as internal' : undefined);
   const out = [];
   for (const f of req.files) {
-    const name = safeName(Buffer.from(f.originalname, 'latin1').toString('utf8'));
-    const mime = TYPES[path.extname(name).toLowerCase()];
-    if (!mime) throw badRequest(`${name}: file type not allowed`);
-    const sig = MAGIC[mime];
-    if (sig && !sig.every((byte, i) => f.buffer[i] === byte) && !(mime.includes('officedocument') )) throw badRequest(`${name}: content does not match its extension`);
-    if (/officedocument/.test(mime) && !(f.buffer[0] === 0x50 && f.buffer[1] === 0x4b)) throw badRequest(`${name}: content does not match its extension`);
-    const { key, sha256 } = await storage.put(f.buffer);
-    try {
-      const row = await prisma.fileObject.create({ data: { organizationId: req.auth.orgId, ...t.fk, storageKey: key, originalName: name, mimeType: mime, size: f.size, sha256, visibility, uploadedById: req.auth.userId } });
-      await audit(prisma, req.auth, { action: 'file.uploaded', entityType: b.targetType, entityId: b.targetId, projectId: t.projectId, visibility, metadata: { fileId: row.id, name } }, req.ip);
-      out.push(S.file(row, t.isCustomer));
-    } catch (e) { await storage.remove(key); throw e; }
+    const row = await saveUpload(req.auth, f, { ...t.fk, visibility });
+    await audit(prisma, req.auth, { action: 'file.uploaded', entityType: b.targetType, entityId: b.targetId, projectId: t.projectId, visibility, metadata: { fileId: row.id, name: row.originalName } }, req.ip);
+    out.push(S.file(row, t.isCustomer));
   }
   res.status(201).json({ data: out });
 });
@@ -74,14 +92,7 @@ async function authorizedFile(auth, id) {
 r.get('/:id/download', async (req, res) => {
   if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw notFound('File');
   const { f } = await authorizedFile(req.auth, req.params.id);
-  if (!(await storage.stat(f.storageKey))) { req.log.error({ fileId: f.id }, 'file bytes missing from storage'); throw notFound('File content'); }
-  const inline = req.query.inline === '1' && INLINE.has(f.mimeType);
-  res.set({
-    'Content-Type': inline ? f.mimeType : 'application/octet-stream', 'Content-Length': String(f.size), 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, no-store',
-    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.originalName.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.originalName)}`,
-  });
-  storage.open(f.storageKey).on('error', (e) => { req.log.error({ err: e }, 'stream failed'); res.destroy(); }).pipe(res);
+  await sendFile(req, res, f);
 });
 
 r.delete('/:id', async (req, res) => {

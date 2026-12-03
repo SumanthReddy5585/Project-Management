@@ -519,7 +519,19 @@ async function seedSupportDesk(base, { mgr, cust, ids, project }) {
     if (status !== 'NEW') {
       await mgr.post(`/api/tickets/${t.id}/messages`, { body: `Hi, thanks for reporting this. ${who ? 'I\'ve picked it up and' : 'We'} will update you shortly.`, visibility: 'PUBLIC' });
       const walk = { OPEN: [], IN_PROGRESS: ['IN_PROGRESS'], WAITING_ON_CUSTOMER: ['WAITING_ON_CUSTOMER'], RESOLVED: ['IN_PROGRESS', 'RESOLVED'], CLOSED: ['IN_PROGRESS', 'RESOLVED', 'CLOSED'] }[status];
-      for (const st of walk) { const x = await mgr.get(`/api/tickets/${t.id}`); await mgr.post(`/api/tickets/${t.id}/status`, { status: st, version: x.version }); }
+      for (const st of walk) {
+        const x = await mgr.get(`/api/tickets/${t.id}`);
+        let resolution = {};
+        if (st === 'RESOLVED') {
+          // resolving needs a note and the resolution document (it also lands in the knowledge base)
+          const form = new FormData();
+          form.append('targetType', 'ticket'); form.append('targetId', t.id); form.append('visibility', 'INTERNAL');
+          form.append('files', new Blob([`Resolution — ticket #${x.number}: ${subject}\n\nRoot cause\n${description}\n\nFix\nCorrected the configuration and released the fix. Verified with the client's test case.\n\nPrevention\nAdded a check to the release checklist.\n`]), `resolution-${x.number}.txt`);
+          const up = await mgr.req('POST', '/api/files', undefined, { form });
+          resolution = { resolutionNote: `Root cause found and fixed: ${subject.toLowerCase()}. The fix was released and verified with the client.`, resolutionFileId: up.data[0].id };
+        }
+        await mgr.post(`/api/tickets/${t.id}/status`, { status: st, version: x.version, ...resolution });
+      }
       if (status === 'WAITING_ON_CUSTOMER') await mgr.post(`/api/tickets/${t.id}/messages`, { body: 'Could you send us the invoice number so we can correct it?', visibility: 'PUBLIC' });
       if (['RESOLVED', 'CLOSED'].includes(status)) await mgr.post(`/api/tickets/${t.id}/messages`, { body: 'Root cause found and fixed in today\'s release.', visibility: 'INTERNAL' }).catch(() => {});
     }
@@ -596,6 +608,38 @@ async function seedDirectors(base) {
 }
 
 // Seeding writes many dates in a row; the automatic scheduler runs once at the end instead of after every call.
+// Two-week sprints for a few running projects: past sprints completed (unfinished work carried over),
+// the current one running. Written directly so the history is realistic.
+async function seedSprints() {
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const add = (s, n) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  const today = iso(new Date());
+  for (const code of ['HRU', 'LMS', 'NPA', 'CSM']) {
+    const p = await prisma.project.findFirst({ where: { code, planApprovedAt: { not: null }, status: 'ACTIVE' } });
+    if (!p || await prisma.sprint.count({ where: { projectId: p.id } })) continue;
+    const items = await prisma.workItem.findMany({ where: { projectId: p.id, type: { in: ['TASK', 'SUBTASK'] }, status: { not: 'CANCELLED' } }, orderBy: { plannedStart: 'asc' } });
+    if (!items.length) continue;
+    let start = iso(p.plannedStart); const dow = new Date(`${start}T00:00:00Z`).getUTCDay(); start = add(start, dow === 0 ? -6 : 1 - dow);
+    const end = [iso(p.plannedFinish), ...items.map((i) => i.plannedFinish && iso(i.plannedFinish)).filter(Boolean)].sort().at(-1);
+    const sprints = [];
+    for (let s0 = start, n = 1; s0 <= end && n <= 30; s0 = add(s0, 14), n += 1) sprints.push(await prisma.sprint.create({ data: { projectId: p.id, number: n, name: `Sprint ${n}`, startDate: new Date(`${s0}T00:00:00Z`), endDate: new Date(`${add(s0, 11)}T00:00:00Z`) } }));
+    const pick = (d) => sprints.find((x) => d >= iso(x.startDate) && d <= add(iso(x.endDate), 2)) ?? sprints[0];
+    const where = new Map(items.map((i) => [i.id, pick(i.plannedStart ? iso(i.plannedStart) : start).id]));
+    for (const [k, sp] of sprints.entries()) {
+      const s1 = iso(sp.startDate); const e1 = iso(sp.endDate);
+      if (e1 < today) {
+        const next = sprints[k + 1];
+        const open = items.filter((i) => where.get(i.id) === sp.id && i.status !== 'DONE');
+        if (next) for (const i of open) where.set(i.id, next.id);
+        await prisma.sprint.update({ where: { id: sp.id }, data: { status: 'COMPLETED', startedAt: new Date(`${s1}T08:00:00Z`), completedAt: new Date(`${e1}T17:00:00Z`),
+          carriedOver: next ? open.map((i) => ({ id: i.id, status: i.status === 'TODO' ? 'TODO' : 'IN_PROGRESS', toSprintId: next.id, toName: next.name, at: `${e1}T17:00:00.000Z` })) : [] } });
+      } else if (s1 <= today) await prisma.sprint.update({ where: { id: sp.id }, data: { status: 'ACTIVE', startedAt: new Date(`${s1}T08:00:00Z`) } });
+    }
+    for (const [id, sid] of where) await prisma.workItem.update({ where: { id }, data: { sprintId: sid } });
+    console.log(`[demo] ${code}: ${sprints.length} sprints`);
+  }
+}
+
 async function finishScheduling() {
   await prisma.$executeRawUnsafe(`UPDATE "WorkItem" SET "startConstraint" = "plannedStart" WHERE "startConstraint" IS NULL AND "plannedStart" IS NOT NULL AND type <> 'MODULE'
     AND "createdAt" > now() - interval '2 hours'`);
@@ -620,6 +664,7 @@ try {
     process.exitCode = 0;
   } else if (UPGRADE) { await upgradeDemo(base); process.exitCode = 0; } else await seedDemo(base);
   await finishScheduling();
+  await seedSprints();
   if (!UPGRADE && !REGISTERS && !PLANS && !SCENARIOS && !DIRECTORS) console.log(`Demo data created. Sign in with any of these${config.isProd ? ' (password: the DEMO_PASSWORD you configured)' : ` (password: ${DEMO_PASSWORD})`}:`);
   if (!UPGRADE && !REGISTERS && !PLANS && !SCENARIOS && !DIRECTORS) for (const u of ['admin', 'director', 'manager', 'dev1', 'dev2', 'qa', 'customer', 'fabrikam', 'globex.admin']) console.log('  ' + mail(u));
 } catch (e) { console.error('Seed failed:', e.message, JSON.stringify(e.data ?? {})); process.exitCode = 1; }

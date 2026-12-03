@@ -2,7 +2,7 @@
 <style>body{font:14px/1.55 "Segoe UI",Inter,Arial,sans-serif;max-width:1120px;margin:2rem auto;padding:0 1rem;color:#0f172a}h1{border-bottom:3px solid #0a3df0;padding-bottom:.4rem}h2{margin-top:2.4rem;border-bottom:1px solid #e2e8f0;padding-bottom:.3rem}h3{margin-top:1.7rem;color:#0a3df0}table{border-collapse:collapse;width:100%;font-size:13px;margin:.4rem 0}th,td{border:1px solid #e2e8f0;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f6f6f7}code{background:#f1f5f9;padding:0 3px;border-radius:3px;font-size:12px}pre.mermaid{background:#fff;border:1px solid #e2e8f0;padding:1rem;overflow:auto;font-size:12px}@media print{pre.mermaid{display:none}h2{page-break-before:auto}}</style>
 <script type="module">try{const m=await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");m.default.initialize({startOnLoad:true,er:{useMaxWidth:false}});}catch(e){}</script>
 </head><body><h1 id="o2-support-hub-database-structure">O2 Support Hub - Database structure</h1>
-<p>PostgreSQL schema <code>public</code> · 46 tables · 18 enum types · 64 foreign keys · 60 indexes · 8 migrations · generated 2026-12-03</p>
+<p>PostgreSQL schema <code>public</code> · 46 tables · 18 enum types · 65 foreign keys · 61 indexes · 9 migrations · generated 2026-12-03</p>
 <p>All primary keys are UUIDs. Timestamps are <code>timestamptz</code> (UTC); plain dates are <code>date</code>. Every business table is scoped to an organisation, directly or through its project. The original (approved) plan is protected by the trigger <code>o2_protect_original_baseline</code> on <code>Baseline</code> and <code>BaselineItem</code>. Columns ending in <code>Id</code> without an arrow (for example <code>assigneeId</code>, <code>createdById</code>) point to a row in another table — usually <code>User</code> — and are checked by the application rather than by a database foreign key. The authoritative model definition is <code>prisma/schema.prisma</code>; the SQL history is in <code>prisma/migrations/</code>.</p>
 <h2 id="contents">Contents</h2>
 <ul>
@@ -41,6 +41,7 @@
   Organization ||--o{ Invitation : &quot;organizationId&quot;
   Project ||--o{ Issue : &quot;projectId&quot;
   Organization ||--o{ KnowledgeArticle : &quot;organizationId&quot;
+  Project ||--o{ KnowledgeArticle : &quot;projectId&quot;
   CustomerCompany ||--o{ Membership : &quot;customerCompanyId&quot;
   Organization ||--o{ Membership : &quot;organizationId&quot;
   User ||--o{ Membership : &quot;userId&quot;
@@ -201,6 +202,7 @@
 <li><code>20261120000000_project_director</code></li>
 <li><code>20261123000000_designations_project_delete</code></li>
 <li><code>20261203000000_sprints</code></li>
+<li><code>20261204000000_sprint_review_resolutions_kb</code></li>
 </ol>
 <h2 id="organisation-users-and-security">Organisation, users and security</h2>
 <h3 id="organization">Organization</h3>
@@ -3384,6 +3386,20 @@
 <td></td>
 <td></td>
 </tr>
+<tr>
+<td><code>resolutionNote</code></td>
+<td>text</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>resolutionFileId</code></td>
+<td>uuid</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
 </tbody>
 </table>
 <p>Indexes: ("assigneeId"); ("customerCompanyId"); unique ("organizationId", number); ("organizationId", status)</p>
@@ -3694,9 +3710,30 @@
 <td></td>
 <td></td>
 </tr>
+<tr>
+<td><code>projectId</code></td>
+<td>uuid</td>
+<td>yes</td>
+<td></td>
+<td>→ <code>Project.id</code> (on delete set null)</td>
+</tr>
+<tr>
+<td><code>ticketId</code></td>
+<td>uuid</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>fileId</code></td>
+<td>uuid</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
 </tbody>
 </table>
-<p>Indexes: ("organizationId", published)</p>
+<p>Indexes: ("organizationId", published); ("projectId")</p>
 <h2 id="files-and-system">Files and system</h2>
 <h3 id="fileobject">FileObject</h3>
 <p>Metadata of uploaded files (owner entity, size, type, storage key).</p>
@@ -4028,6 +4065,13 @@
 <td>integer</td>
 <td>no</td>
 <td><code>1</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>carriedOver</code></td>
+<td>jsonb</td>
+<td>no</td>
+<td><code>'[]'::jsonb</code></td>
 <td></td>
 </tr>
 </tbody>

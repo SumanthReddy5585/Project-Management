@@ -41,7 +41,7 @@ r.get('/members', async (req, res) => {
   const isAdmin = req.auth.orgRole === 'ADMIN';
   const [rows, total] = await Promise.all([
     prisma.membership.findMany({ where, include: { user: { include: { teamMembers: { include: { team: true } },
-      _count: { select: { projectMembers: { where: { role: { not: 'CUSTOMER' }, project: { organizationId: req.auth.orgId, status: { in: ['ACTIVE', 'DRAFT', 'ON_HOLD'] } } } } } } } }, customerCompany: true }, orderBy: { user: { name: 'asc' } }, ...pageArgs(q) }),
+      projectMembers: { where: { role: { not: 'CUSTOMER' }, project: { organizationId: req.auth.orgId, status: { in: ['ACTIVE', 'DRAFT', 'ON_HOLD'] } } }, select: { role: true, project: { select: { id: true, code: true, name: true } } } } } }, customerCompany: true }, orderBy: { user: { name: 'asc' } }, ...pageArgs(q) }),
     prisma.membership.count({ where }),
   ]);
   res.json(paged(rows.map((m) => ({
@@ -49,7 +49,8 @@ r.get('/members', async (req, res) => {
     projectDirector: m.projectDirector, projectManager: m.role === 'MANAGER' && !m.projectDirector,
     skills: m.user.skills, weeklyCapacityHours: Number(m.user.weeklyCapacityHours), teams: m.user.teamMembers.map((t) => ({ id: t.team.id, name: t.team.name })),
     customerCompany: m.customerCompany ? { id: m.customerCompany.id, name: m.customerCompany.name } : null,
-    activeProjects: m.role === 'CUSTOMER' ? undefined : m.user._count.projectMembers,
+    activeProjects: m.role === 'CUSTOMER' ? undefined : m.user.projectMembers.length,
+    projects: m.role === 'CUSTOMER' ? undefined : m.user.projectMembers.map((x) => ({ id: x.project.id, code: x.project.code, name: x.project.name, role: x.role })).sort((a, b) => a.code.localeCompare(b.code)),
     ...(isAdmin && { lastLoginAt: m.user.lastLoginAt, mustChangePassword: m.user.mustChangePassword }),
   })), total, q));
 });

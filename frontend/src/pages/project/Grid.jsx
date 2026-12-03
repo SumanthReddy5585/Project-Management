@@ -26,7 +26,7 @@ export function TaskGrid() {
   const [show, setShow] = useState('open');
   const [prio, setPrio] = useState('');
   const [lateOnly, setLateOnly] = useState(false);
-  const [spr, setSpr] = useState(null); // null: not chosen yet (defaults to the running sprint)
+  const [spr, setSpr] = useState(null);
   const [sort, setSort] = useState({ k: 'plannedFinish', dir: 1 });
   const [closed, setClosed] = useState(() => new Set());
   const [sel, setSel] = useState(() => new Set());
@@ -36,8 +36,7 @@ export function TaskGrid() {
   const sp = useLoad(() => get(`/projects/${project.id}/sprints`).catch(() => ({ data: [] })), [project.id]);
   useLive((e) => e.type === 'work.changed' && e.projectId === project.id && !e.self, () => { reload({ silent: true }); sp.reload({ silent: true }); }, [project.id]);
   const sprints = sp.data?.data || [];
-  const running = sprints.find((x) => x.status === 'ACTIVE');
-  const sprintSel = spr ?? (running ? running.id : '');
+  const sprintSel = spr ?? ''; // the list shows every task by default; pick a sprint to narrow it
   const sprintName = new Map(sprints.map((x) => [x.id, x.name]));
   const editAny = can('work.editAny') && !project.readOnly;
   const today = todayISO();

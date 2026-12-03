@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import StaffDashboard from './Dashboard.jsx';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, FileCheck2, Flag, LifeBuoy, Sparkles, AlertTriangle, Clock, Inbox, Timer, Plus, BookOpen, Search, MessageSquare, FolderKanban, Users, FolderPlus, UserPlus, CalendarRange, FilePlus2, ArrowUpRight, CalendarDays, Eye, CheckCheck, ArrowRightLeft, Pencil, Lock, Star, ShieldCheck, Megaphone, Camera, Link2, Activity, BarChart3 } from 'lucide-react';
+import { FileCheck2, Flag, LifeBuoy,  Inbox, Timer, Plus, BookOpen, Search, MessageSquare, FolderKanban,  FolderPlus,  CalendarDays,  CheckCheck, ArrowRightLeft, Pencil, Lock, Star, ShieldCheck, Megaphone, Camera, Link2, Activity } from 'lucide-react';
 import { get } from '../api/client.js';
 import { useLoad } from '../lib/hooks.js';
 import { useLive } from '../lib/live.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { fmtDate, fmtHours, fmtRelative, projectColor, labelize, fmtHoursShort } from '../lib/format.js';
-import { setDone } from '../lib/tasks.js';
-import { Avatar, Card, CheckButton, DueChip, Empty, ErrorBox, HealthBadge, Loading, Pill, ProjectChip, ProjectDot, StatusBadge, PriorityBadge, SlaTimer, useToast } from '../components/ui.jsx';
+import { fmtDate,  fmtRelative, projectColor, labelize } from '../lib/format.js';
+import { Avatar, Card,  Empty, ErrorBox, HealthBadge, Loading,  ProjectChip,  StatusBadge } from '../components/ui.jsx';
 
 export const Tile = ({ tone, icon: Icon, label, value, hint, to, alert }) => {
   const body = <><div className="label">{Icon && <span className="ic"><Icon size={15} /></span>}{label}</div><div className="value">{value}</div>{hint && <div className="hint">{hint}</div>}</>;

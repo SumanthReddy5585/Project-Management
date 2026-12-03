@@ -94,9 +94,9 @@ export function CommentThread({ targetType, targetId, people = [] }) {
       {(data?.canInternal || data?.canPublic) && (
         <form onSubmit={send} className="composer">
           <label htmlFor={id} className="visually-hidden">Add a comment</label>
-          <MentionTextarea id={id} value={body} onChange={setBody} people={people} placeholder={isCustomer ? 'Write a comment…' : vis === 'INTERNAL' ? 'Team-only note — the client won\'t see this' : 'The client will see this'} />
+          <MentionTextarea id={id} value={body} onChange={setBody} people={people} placeholder={isCustomer ? 'Write a comment…' : !data.canPublic ? 'Write a comment…' : vis === 'INTERNAL' ? 'Team-only note — the client won\'t see this' : 'The client will see this'} />
           <div className="d-flex justify-content-between align-items-center mt-2 gap-2 flex-wrap">
-            {!isCustomer ? <VisibilityToggle value={vis} onChange={setVis} canInternal={data.canInternal} canPublic={data.canPublic} publicHint="Share this task with the client first" /> : <span />}
+            {!isCustomer && data.canInternal && data.canPublic ? <VisibilityToggle value={vis} onChange={setVis} canInternal={data.canInternal} canPublic={data.canPublic} publicHint="Share this task with the client first" /> : <span />}
             <button className="btn btn-primary btn-sm" disabled={busy || !body.trim()}>{busy ? 'Posting…' : 'Post comment'}</button>
           </div>
         </form>
@@ -144,7 +144,7 @@ export function FileList({ targetType, targetId, compact, onChange }) {
       </ul>
       {canUpload && (
         <div className="d-flex align-items-center gap-2 mt-2 flex-wrap">
-          {!isCustomer && targetType !== 'deliverableVersion' && <VisibilityToggle value={vis} onChange={setVis} canInternal={data.canUploadInternal} canPublic={data.canUploadPublic} publicHint="Share this with the client first" />}
+          {!isCustomer && targetType !== 'deliverableVersion' && data.canUploadInternal && data.canUploadPublic && <VisibilityToggle value={vis} onChange={setVis} canInternal={data.canUploadInternal} canPublic={data.canUploadPublic} publicHint="Share this with the client first" />}
           <input ref={input} type="file" multiple className="d-none" id={`f-${targetId}`} onChange={(e) => onFiles(e.target.files)} accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.md,.json,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx" />
           <label htmlFor={`f-${targetId}`} className={`btn btn-sm btn-outline-primary mb-0 ${busy ? 'disabled' : ''}`}>{busy ? 'Uploading…' : <><Upload size={14} /> {compact ? 'Attach' : 'Upload files'}</>}</label>
           {!compact && <span className="form-text m-0"><Paperclip size={11} /> PDF, images, Office, text, CSV, ZIP · max 20 MB</span>}

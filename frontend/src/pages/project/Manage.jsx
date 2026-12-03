@@ -186,7 +186,7 @@ export function ProjectSettings() {
   const [err, setErr] = useState(null);
   const { user, role: orgRole } = useAuth();
   const canChangeDirector = orgRole === 'ADMIN' || !p.directorId;
-  const [cal, customers, members] = refs.data ? refs.data.map((x) => x.data) : [[], [], []];
+  const [cal, , members] = refs.data ? refs.data.map((x) => x.data) : [[], [], []];
   const save = async (e) => {
     e.preventDefault(); setErr(null);
     const { directorId, ...rest } = f;

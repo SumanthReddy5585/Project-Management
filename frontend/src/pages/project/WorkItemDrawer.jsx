@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Link2, Trash2, Plus, Lock, Globe, AlertTriangle, Pencil, ListChecks } from 'lucide-react';
+import { Link2, Trash2, Plus, Lock, Globe, AlertTriangle, Pencil, Check } from 'lucide-react';
 import { get, patch, post, put, del } from '../../api/client.js';
 import { emitLocal } from '../../lib/live.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { fmtDate, fmtHours, labelize } from '../../lib/format.js';
-import { IssueDialog, StatusSelect, ErrorBox, Loading, StatusBadge, Meter, Select, useToast, ConfirmButton, Notice, CheckButton, DueChip, Avatar, ProjectChip, TypeIcon, PriorityIcon, priorityLabel } from '../../components/ui.jsx';
+import { IssueDialog, StatusSelect, ErrorBox, Loading, StatusBadge, Select, useToast, ConfirmButton, CheckButton, DueChip, Avatar, ProjectChip, TypeIcon, PriorityIcon, priorityLabel } from '../../components/ui.jsx';
 import { CommentThread, FileList } from '../../components/collab.jsx';
 import { useProject } from './Workspace.jsx';
 import { useDateChange, movedText } from './DateChange.jsx';
@@ -27,13 +27,13 @@ function InlineField({ value, display, type = 'text', canEdit, onSave, label, ..
 function TextBlock({ title, value, canEdit, onSave, placeholder }) {
   const [draft, setDraft] = useState(null);
   if (draft !== null) return (
-    <div className="mb-3"><h3 className="h-section">{title}</h3>
+    <div className="mb-2"><h3>{title}</h3>
       <textarea className="form-control mb-2" rows={4} autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={title} />
       <div className="d-flex gap-2"><button className="btn btn-sm btn-primary" onClick={async () => { if (await onSave(draft || null)) setDraft(null); }}>Save</button><button className="btn btn-sm btn-light" onClick={() => setDraft(null)}>Cancel</button></div></div>);
   if (!value && !canEdit) return null;
   return (
-    <div className="mb-3"><h3 className="h-section d-flex align-items-center gap-2">{title}{canEdit && value && <button className="btn btn-ghost btn-icon p-1" aria-label={`Edit ${title}`} onClick={() => setDraft(value)}><Pencil size={13} /></button>}</h3>
-      {value ? <p className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>{value}</p> : <button className="btn btn-sm btn-light" onClick={() => setDraft('')}><Plus size={13} /> {placeholder}</button>}</div>);
+    <div className="mb-2"><h3 className="d-flex align-items-center gap-2">{title}{canEdit && value && <button className="btn btn-ghost btn-icon p-1" aria-label={`Edit ${title}`} onClick={() => setDraft(value)}><Pencil size={13} /></button>}</h3>
+      {value ? <p className="mb-0 tk-text">{value}</p> : <button className="tk-placeholder" onClick={() => setDraft('')}><Plus size={14} /> {placeholder}</button>}</div>);
 }
 
 export function WorkItemDrawer({ itemId, onClose }) {
@@ -44,10 +44,9 @@ export function WorkItemDrawer({ itemId, onClose }) {
   const [depFor, setDepFor] = useState('');
   const [sub, setSub] = useState('');
   const [titleDraft, setTitleDraft] = useState(null);
-  const [show, setShow] = useState({});
   const all = useLoad(() => (itemId && !isCustomer ? get(`/projects/${project.id}/work-items`, { all: 'true' }) : Promise.resolve(null)), [itemId]);
   const sprintList = useLoad(() => (itemId && !isCustomer ? get(`/projects/${project.id}/sprints`).catch(() => null) : Promise.resolve(null)), [itemId]);
-  useEffect(() => { setTitleDraft(null); setSub(''); setShow({}); }, [itemId]);
+  useEffect(() => { setTitleDraft(null); setSub(''); }, [itemId]);
   const dates = useDateChange({ project, onChanged: (item) => { if (item) setData((d) => ({ ...d, ...item })); reload(); reloadProject(); } });
   if (!itemId) return null;
   const save = async (changes) => {
@@ -64,114 +63,122 @@ export function WorkItemDrawer({ itemId, onClose }) {
   };
   const canEdit = it?.canEdit && !project.readOnly;
   const manager = can('work.editAny');
+  const edit = manager && canEdit;
   const leaf = it && it.type !== 'MODULE' && it.children.length === 0;
   const done = it?.status === 'DONE';
   const assignee = it && people.find((m) => m.id === it.assigneeId);
+  const sprints = sprintList.data?.data || [];
+  const sprint = it && sprints.find((x) => x.id === it.sprintId);
+  const kids = it?.children || [];
+  const kidsDone = kids.filter((c) => c.status === 'DONE').length;
+  const canAddKids = it && canEdit && can('work.create') && ['TASK', 'MODULE'].includes(it.type);
+  const setSprint = async (v) => { try { await put(`/projects/${project.id}/sprints/assign`, { itemIds: [it.id], sprintId: v || null }); toast('Sprint updated', 'success'); reload(); emitLocal({ type: 'work.changed', projectId: project.id, self: false }); } catch (e) { toast(e.message, 'error'); } };
+  const toggleKid = async (c) => { try { const cur = await get(`/projects/${project.id}/work-items/${c.id}`); await patch(`/projects/${project.id}/work-items/${c.id}`, { status: c.status === 'DONE' ? 'TODO' : 'DONE', version: cur.version }); reload(); reloadProject(); } catch (e) { toast(e.message, 'error'); } };
+  const addKid = async (e) => { e.preventDefault(); if (!sub.trim()) return; try { await post(`/projects/${project.id}/work-items`, { type: it.type === 'TASK' ? 'SUBTASK' : 'TASK', title: sub.trim(), parentId: it.id }); setSub(''); reload(); reloadProject(); } catch (x) { toast(x.message, 'error'); } };
+  const parent = it?.ancestors?.at(-1);
 
-  const deleteBtn = it && can('work.delete') && !project.readOnly && <ConfirmButton title={`Delete "${it.title}"?`} message="This removes it and anything inside it. Items with logged time can't be deleted — set them to Cancelled instead." confirmLabel="Delete" onConfirm={async () => { await del(`/projects/${project.id}/work-items/${it.id}`); toast('Deleted', 'success'); onClose(); reloadProject(); }}><Trash2 size={14} /> Delete</ConfirmButton>;
   const crumbs = <>
     <Link to={`/projects/${project.id}`} className="d-inline-flex align-items-center gap-1"><ProjectChip code={project.code} size={16} />{project.name}</Link>
-    {it?.ancestors?.map((a) => <span key={a.id} className="d-inline-flex align-items-center gap-1"><span className="sep">/</span><button className="btn btn-link btn-sm p-0" onClick={() => openItem(a.id)}>{a.title}</button></span>)}
     {it && <><span className="sep">/</span><span className="d-inline-flex align-items-center gap-1"><TypeIcon type={it.type} /><span className="fw-semibold" style={{ color: 'var(--ink-soft)' }}>{it.key}</span></span></>}
   </>;
 
   return (
     <IssueDialog onClose={onClose} crumbs={crumbs} label={it ? `${it.key} ${it.title}` : 'Task'}>
       {!it && <div className="p-4"><ErrorBox error={error} />{loading && <Loading rows={5} />}</div>}
-      {it && <div className="issue-grid">
-        <div className="issue-main">
-          <div className="d-flex align-items-start gap-2">
-            {leaf && it.type !== 'MILESTONE' && <div style={{ paddingTop: '0.65rem' }}><CheckButton done={done} label={it.title} disabled={!canEdit} onToggle={() => save({ status: done ? 'TODO' : 'DONE' })} /></div>}
-            {titleDraft !== null ? <input autoFocus className="form-control fw-semibold mt-1 mb-2" style={{ fontSize: '1.4rem' }} aria-label="Title" value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)}
+      {it && <div className="tk">
+        <div className="tk-main">
+          <div className="tk-title">
+            {leaf && it.type !== 'MILESTONE' && <CheckButton done={done} label={it.title} disabled={!canEdit} onToggle={() => save({ status: done ? 'TODO' : 'DONE' })} />}
+            {titleDraft !== null ? <input autoFocus className="form-control" aria-label="Title" value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)}
               onBlur={async () => { if (titleDraft.trim() && titleDraft !== it.title) await save({ title: titleDraft.trim() }); setTitleDraft(null); }}
               onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setTitleDraft(null); }} />
-              : <h2 className={`title flex-grow-1 ${manager && canEdit ? 'editable' : ''} ${done ? 'text-decoration-line-through text-muted' : ''}`} onClick={() => manager && canEdit && setTitleDraft(it.title)} title={manager && canEdit ? 'Click to rename' : undefined}>{it.title}</h2>}
+              : <h2 className={`${edit ? 'editable' : ''} ${done ? 'is-done' : ''}`} onClick={() => edit && setTitleDraft(it.title)} title={edit ? 'Click to rename' : undefined}>{it.title}</h2>}
           </div>
-          {!isCustomer && canEdit && <div className="actions">
-            {can('work.create') && ['TASK', 'MODULE'].includes(it.type) && <button className="btn btn-light btn-sm" onClick={() => document.getElementById('issue-sub')?.focus()}><Plus size={14} /> {it.type === 'TASK' ? 'Add subtask' : 'Add task'}</button>}
-            {it.canSchedule && it.type !== 'MODULE' && <button className="btn btn-light btn-sm" onClick={() => setShow((x) => ({ ...x, links: true }))}><Link2 size={14} /> Link work</button>}
-            {it.checklist && <button className="btn btn-light btn-sm" onClick={() => setShow((x) => ({ ...x, checklist: true }))}><ListChecks size={14} /> Checklist</button>}
-          </div>}
-          {it.scheduleConflicts?.length > 0 && <Notice tone="warn" icon={AlertTriangle}>This starts before a task it waits for is finished. Earliest sensible start: {fmtDate(it.scheduleConflicts[0].earliestStart)}.</Notice>}
+          <div className="tk-sub">
+            <span>{labelize(it.type)}</span>
+            {it.phase?.name && <span>{it.phase.name} stage</span>}
+            {parent && <span>in <button className="btn btn-link p-0 align-baseline" onClick={() => openItem(parent.id)}>{parent.title}</button></span>}
+          </div>
 
-          <TextBlock title="Description" value={it.description} canEdit={manager && canEdit} placeholder="Add a description…" onSave={(v) => save({ description: v })} />
+          <section className="tk-sec">
+            <TextBlock title="Description" value={it.description} canEdit={canEdit} placeholder="Add a description" onSave={(v) => save({ description: v })} />
+            {!it.description && !canEdit && <p className="text-muted small mb-0">No description.</p>}
+          </section>
 
-          {(it.children.length > 0 || (canEdit && can('work.create') && ['TASK', 'MODULE'].includes(it.type))) && <div className="mb-3">
-            <h3 className="h-section d-flex align-items-center gap-2">{it.type === 'MODULE' ? 'Tasks in this work package' : 'Subtasks'} {it.children.length > 0 && <span className="text-muted fw-normal small">{it.children.filter((c) => c.status === 'DONE').length} of {it.children.length} done</span>}</h3>
-            {it.children.length > 0 && <div className="mb-2"><Meter value={Math.round((it.children.filter((c) => c.status === 'DONE').length / it.children.length) * 100)} /></div>}
-            {it.children.map((c) => <div key={c.id} className={`task-row ${c.status === 'DONE' ? 'done' : ''}`}>
-              <CheckButton done={c.status === 'DONE'} label={c.title} disabled={!canEdit || isCustomer} onToggle={async () => { try { const cur = await get(`/projects/${project.id}/work-items/${c.id}`); await patch(`/projects/${project.id}/work-items/${c.id}`, { status: c.status === 'DONE' ? 'TODO' : 'DONE', version: cur.version }); reload(); reloadProject(); } catch (e) { toast(e.message, 'error'); } }} />
-              <TypeIcon type={c.type} /><span className="mono" style={{ fontSize: '0.8125rem' }}>{c.key}</span>
-              <button className="title" onClick={() => openItem(c.id)}>{c.title}</button><StatusBadge status={c.status} /></div>)}
-            {canEdit && can('work.create') && ['TASK', 'MODULE'].includes(it.type) && <form className="quick-add mt-1" onSubmit={async (e) => { e.preventDefault(); if (!sub.trim()) return; try { await post(`/projects/${project.id}/work-items`, { type: it.type === 'TASK' ? 'SUBTASK' : 'TASK', title: sub.trim(), parentId: it.id }); setSub(''); reload(); reloadProject(); } catch (x) { toast(x.message, 'error'); } }}>
-              <Plus size={16} className="text-muted" /><input id="issue-sub" placeholder={it.type === 'TASK' ? 'Add a subtask' : 'Add a task to this work package'} aria-label="New subtask" value={sub} onChange={(e) => setSub(e.target.value)} /></form>}
-          </div>}
+          {(kids.length > 0 || canAddKids) && <section className="tk-sec">
+            <h3>{it.type === 'MODULE' ? 'Tasks' : 'Sub-tasks'}{kids.length > 0 && <span className="tk-count">{kidsDone}/{kids.length} done</span>}</h3>
+            {kids.length > 0 && <div className="tk-bar"><span style={{ width: `${Math.round((kidsDone / kids.length) * 100)}%` }} /></div>}
+            <ul className="tk-kids">{kids.map((c) => <li key={c.id} className={c.status === 'DONE' ? 'done' : ''}>
+              <CheckButton done={c.status === 'DONE'} label={c.title} disabled={!canEdit || isCustomer} onToggle={() => toggleKid(c)} />
+              <button className="tk-kid" onClick={() => openItem(c.id)}><span className="mono">{c.key}</span>{c.title}</button><StatusBadge status={c.status} /></li>)}</ul>
+            {canAddKids && <form className="tk-add" onSubmit={addKid}><Plus size={15} /><input placeholder={it.type === 'TASK' ? 'Add a sub-task and press Enter' : 'Add a task and press Enter'} aria-label="New sub-task" value={sub} onChange={(e) => setSub(e.target.value)} /></form>}
+          </section>}
 
-          {!isCustomer && it.checklist && (it.checklist.length > 0 || show.checklist) && <Checklist it={it} canEdit={canEdit} reload={reload} projectId={project.id} />}
+          {!isCustomer && it.checklist?.length > 0 && <section className="tk-sec"><Checklist it={it} canEdit={canEdit} reload={reload} projectId={project.id} /></section>}
 
-          {!isCustomer && <TextBlock title="Definition of done" value={it.acceptanceCriteria} canEdit={manager && canEdit} placeholder="Add what 'done' means" onSave={(v) => save({ acceptanceCriteria: v })} />}
+          <section className="tk-sec"><h3>Attachments</h3><FileList targetType="workItem" targetId={it.id} compact /></section>
 
-          {!isCustomer && it.dependencies && (it.dependencies.length > 0 || show.links) && <div className="mb-3">
-            <h3 className="h-section">Linked work</h3>
-            <ul className="list-plain">{it.dependencies.map((d) => <li key={d.id}><span className="small text-muted" style={{ width: 80 }}>{d.direction === 'predecessor' ? 'waits for' : 'blocks'}</span>
-              <button className="btn btn-link p-0 text-start flex-grow-1 truncate" onClick={() => openItem(d.item.id)}>{d.item.title}</button><StatusBadge status={d.item.status} />
-              {d.type !== 'FS' && <span className="pill pill-outline" title="Saved, but not used when calculating dates">{d.type}</span>}
-              {it.canSchedule && <ConfirmButton className="btn btn-sm btn-ghost btn-icon" title="Remove this link?" confirmLabel="Remove" onConfirm={async () => { await del(`/projects/${project.id}/dependencies/${d.id}`); reload(); }}><Trash2 size={14} aria-label="Remove link" /></ConfirmButton>}</li>)}
-              {it.dependencies.length === 0 && <li className="text-muted small">This doesn't wait for anything.</li>}</ul>
-            {it.canSchedule && !project.readOnly && it.type !== 'MODULE' && <form className="d-flex gap-2 mt-2" onSubmit={async (e) => { e.preventDefault(); if (!depFor) return; try { const r = await post(`/projects/${project.id}/dependencies`, { predecessorId: depFor, successorId: it.id }); { const moved = (r.rescheduled?.moved || []).filter((m) => m.type !== 'MODULE'); toast(moved.some((m) => m.id === it.id) ? `Linked — ${it.title} now starts ${fmtDate(moved.find((m) => m.id === it.id).to.start)}, after that task` : 'Linked', 'success'); if (r.rescheduled?.cycle) toast(r.rescheduled.cycle, 'error'); } setDepFor(''); reload(); reloadProject(); } catch (x) { toast(x.message, 'error'); } }}>
-              <Select aria-label="Task this waits for" value={depFor} onChange={(v) => setDepFor(v || '')} placeholder="This waits for…" options={(all.data?.data || []).filter((x) => x.id !== it.id && x.type !== 'MODULE' && !it.dependencies.some((d) => d.item.id === x.id)).map((x) => ({ value: x.id, label: `${x.key} ${x.title}` }))} />
-              <button className="btn btn-sm btn-light" disabled={!depFor}><Link2 size={14} /> Link</button></form>}
-          </div>}
-          {it.tickets?.length > 0 && <><h3 className="h-section">Linked tickets</h3><ul className="list-plain">{it.tickets.map((t) => <li key={t.id}><Link to={`/tickets/${t.id}`} className="flex-grow-1">#{t.number} {t.subject}</Link><StatusBadge status={t.status} /></li>)}</ul></>}
+          {it.tickets?.length > 0 && <section className="tk-sec"><h3>Linked tickets</h3><ul className="list-plain">{it.tickets.map((t) => <li key={t.id}><Link to={`/tickets/${t.id}`} className="flex-grow-1">#{t.number} {t.subject}</Link><StatusBadge status={t.status} /></li>)}</ul></section>}
 
-          <h3 className="h-section">Attachments</h3>
-          <FileList targetType="workItem" targetId={it.id} compact />
+          {!isCustomer && manager && (it.dependencies || it.acceptanceCriteria != null) && <details className="tk-more">
+            <summary>More options <span>dependencies, definition of done, labels</span></summary>
+            <div className="tk-more-body">
+              {it.dependencies && <div className="mb-3"><h4>Waits for / blocks</h4>
+                <ul className="list-plain">{it.dependencies.map((d) => <li key={d.id}><span className="small text-muted" style={{ width: 70 }}>{d.direction === 'predecessor' ? 'waits for' : 'blocks'}</span>
+                  <button className="btn btn-link p-0 text-start flex-grow-1 truncate" onClick={() => openItem(d.item.id)}>{d.item.title}</button><StatusBadge status={d.item.status} />
+                  {it.canSchedule && <ConfirmButton className="btn btn-sm btn-ghost btn-icon" title="Remove this link?" confirmLabel="Remove" onConfirm={async () => { await del(`/projects/${project.id}/dependencies/${d.id}`); reload(); }}><Trash2 size={14} aria-label="Remove link" /></ConfirmButton>}</li>)}
+                  {it.dependencies.length === 0 && <li className="text-muted small">Doesn’t wait for anything.</li>}</ul>
+                {it.canSchedule && !project.readOnly && it.type !== 'MODULE' && <form className="d-flex gap-2 mt-2" onSubmit={async (e) => { e.preventDefault(); if (!depFor) return; try { const r = await post(`/projects/${project.id}/dependencies`, { predecessorId: depFor, successorId: it.id }); toast(r.rescheduled?.cycle || 'Linked', r.rescheduled?.cycle ? 'error' : 'success'); setDepFor(''); reload(); reloadProject(); } catch (x) { toast(x.message, 'error'); } }}>
+                  <Select aria-label="Task this waits for" value={depFor} onChange={(v) => setDepFor(v || '')} placeholder="This waits for…" options={(all.data?.data || []).filter((x) => x.id !== it.id && x.type !== 'MODULE' && !it.dependencies.some((d) => d.item.id === x.id)).map((x) => ({ value: x.id, label: `${x.key} ${x.title}` }))} />
+                  <button className="btn btn-sm btn-light" disabled={!depFor}><Link2 size={14} /> Link</button></form>}
+                {it.scheduleConflicts?.length > 0 && <div className="small text-warning-emphasis mt-2"><AlertTriangle size={13} /> Starts before a task it waits for is finished (earliest sensible start {fmtDate(it.scheduleConflicts[0].earliestStart)}).</div>}
+              </div>}
+              <TextBlock title="Definition of done" value={it.acceptanceCriteria} canEdit={edit} placeholder="Add what ‘done’ means" onSave={(v) => save({ acceptanceCriteria: v })} />
+              <div className="tk-mrow"><span>Labels</span><InlineField label="labels (comma-separated)" canEdit={edit} value={(it.labels || []).join(', ')} display={it.labels?.length ? <span className="d-inline-flex gap-1 flex-wrap">{it.labels.map((l) => <span key={l} className="tag">{l}</span>)}</span> : undefined} onSave={(v) => save({ labels: v.split(',').map((x) => x.trim()).filter(Boolean) })} /></div>
+              {it.checklist && it.checklist.length === 0 && canEdit && <Checklist it={it} canEdit={canEdit} reload={reload} projectId={project.id} />}
+            </div>
+          </details>}
 
-          <h3 className="h-section mt-4">Activity</h3>
-          <CommentThread targetType="workItem" targetId={it.id} people={people} />
+          <section className="tk-sec"><h3>Discussion</h3><CommentThread targetType="workItem" targetId={it.id} people={people} /></section>
         </div>
 
-        <aside className="issue-side">
-          <div className="status-btn d-flex align-items-center gap-2 flex-wrap">
-            {leaf && canEdit ? <StatusSelect value={it.status} options={STATUSES} onChange={(s2) => save({ status: s2 })} />
-              : <StatusSelect value={it.status} options={[]} disabled onChange={() => {}} />}
-            {it.children.length > 0 && <span className="small text-muted">Follows the items inside</span>}
+        <aside className="tk-side">
+          <div className="tk-status">
+            {leaf && canEdit ? <StatusSelect value={it.status} options={STATUSES} onChange={(s2) => save({ status: s2 })} /> : <StatusSelect value={it.status} options={[]} disabled onChange={() => {}} />}
+            {leaf && canEdit && !done && it.type !== 'MILESTONE' && <button className="btn btn-sm btn-success" onClick={() => save({ status: 'DONE' })}><Check size={14} /> Mark done</button>}
           </div>
-          <div className="details">
-            <div className="h">Details</div>
-            <dl className="props">
-              {!isCustomer && it.type !== 'MILESTONE' && <><dt>Assignee</dt><dd>{manager && canEdit
-                ? <Select aria-label="Assigned to" value={it.assigneeId} onChange={(v) => save({ assigneeId: v || null })} placeholder="Unassigned" options={assignable.map((m) => ({ value: m.id, label: m.name }))} />
-                : assignee ? <span className="d-inline-flex align-items-center gap-2"><Avatar name={assignee.name} />{assignee.name}</span> : <span className="d-inline-flex align-items-center gap-2"><span className="avatar avatar-empty">?</span>Unassigned</span>}</dd></>}
-              {!isCustomer && <><dt>Priority</dt><dd className="gap-1">{<PriorityIcon priority={it.priority} />}{manager && canEdit
-                ? <Select aria-label="Priority" value={it.priority} onChange={(v) => v && save({ priority: v })} options={['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((v) => ({ value: v, label: priorityLabel(v) }))} />
-                : priorityLabel(it.priority)}</dd></>}
-              <dt>Stage</dt><dd>{it.phase?.name || '—'}</dd>
-              {!isCustomer && ['TASK', 'SUBTASK'].includes(it.type) && sprintList.data?.data?.length > 0 && <><dt>Sprint</dt><dd>{sprintList.data.canManage && canEdit
-                ? <Select aria-label="Sprint" value={it.sprintId || ''} placeholder="No sprint" onChange={async (v) => { try { await put(`/projects/${project.id}/sprints/assign`, { itemIds: [it.id], sprintId: v || null }); toast('Sprint updated', 'success'); reload(); emitLocal({ type: 'work.changed', projectId: project.id, self: false }); } catch (e) { toast(e.message, 'error'); } }}
-                  options={sprintList.data.data.map((x) => ({ value: x.id, label: `${x.name}${x.status === 'ACTIVE' ? ' (running)' : x.status === 'COMPLETED' ? ' (done)' : ''}`, disabled: x.status === 'COMPLETED' && x.id !== it.sprintId }))} />
-                : sprintList.data.data.find((x) => x.id === it.sprintId)?.name || '—'}</dd></>}
-              {it.type !== 'MILESTONE' && <><dt>Start date</dt><dd><InlineField label="start date" type="date" canEdit={manager && canEdit} value={it.plannedStart} display={it.plannedStart ? fmtDate(it.plannedStart) : undefined} onSave={(v) => dates.change(it, { plannedStart: v || null })} /></dd></>}
-              <dt>{it.type === 'MILESTONE' ? 'Date' : 'Due date'}</dt><dd><InlineField label="due date" type="date" canEdit={manager && canEdit} value={it.plannedFinish} min={it.plannedStart || undefined} display={it.plannedFinish ? <DueChip date={it.plannedFinish} done={done} /> : undefined}
-                onSave={(v) => dates.change(it, { plannedFinish: v || null })} /></dd>
-              {!isCustomer && leaf && it.type !== 'MILESTONE' && <><dt>Estimate</dt><dd><InlineField label="estimate in hours" type="number" min="0" step="0.5" canEdit={manager && canEdit} value={it.estimateHours ?? ''} display={it.estimateHours != null ? `${fmtHours(it.estimateHours)} · ${fmtHours(it.actualHours)} logged` : undefined} onSave={(v) => save({ estimateHours: v === '' ? null : Number(v) })} /></dd></>}
-              <dt>Progress</dt><dd className="gap-2">{leaf && canEdit && it.type !== 'MILESTONE' && !done ? null : <div className="flex-grow-1" style={{ maxWidth: 160 }}><Meter value={it.progress} /></div>}
-                {leaf && canEdit && it.type !== 'MILESTONE' && !done && <select className="form-select form-select-sm" style={{ width: 84 }} aria-label="Percent complete" value={Math.round(it.percentComplete / 25) * 25} onChange={(e) => save({ percentComplete: Number(e.target.value) })}>{[0, 25, 50, 75, 100].map((n) => <option key={n} value={n}>{n}%</option>)}</select>}</dd>
-              {!isCustomer && <><dt>Labels</dt><dd><InlineField label="labels (comma-separated)" canEdit={manager && canEdit} value={(it.labels || []).join(', ')} display={it.labels?.length ? <span className="d-inline-flex gap-1 flex-wrap">{it.labels.map((l) => <span key={l} className="tag">{l}</span>)}</span> : undefined} onSave={(v) => save({ labels: v.split(',').map((x) => x.trim()).filter(Boolean) })} /></dd></>}
-              {!isCustomer && <><dt>Client can see</dt><dd>{manager && canEdit ? (
-                <div className="form-check form-switch m-0"><input className="form-check-input" type="checkbox" role="switch" id="dcv" checked={it.customerVisible} disabled={!project.customerVisible} onChange={(e) => save({ customerVisible: e.target.checked })} />
-                  <label className="form-check-label small" htmlFor="dcv">{it.customerVisible ? <><Globe size={13} /> Yes</> : <><Lock size={13} /> Team only</>}{!project.customerVisible && <span className="text-muted"> (client access off)</span>}</label></div>
-              ) : it.customerVisible ? 'Yes' : 'Team only'}</dd></>}
-              {!isCustomer && (it.actualStart || it.actualFinish) && <><dt>Actual dates</dt><dd className="small">{fmtDate(it.actualStart) || '—'} → {fmtDate(it.actualFinish) || '—'}</dd></>}
-            </dl>
-          </div>
-          {!isCustomer && leaf && it.type !== 'MILESTONE' && <div className="details mt-3"><div className="h">Time tracking</div><div className="p-3">
-            <div className="d-flex justify-content-between small mb-1"><span>{fmtHours(it.actualHours)} logged</span><span className="text-muted">{it.estimateHours ? `${fmtHours(Math.max(0, it.estimateHours - it.actualHours))} remaining` : 'No estimate'}</span></div>
-            <div className="meter mb-2"><span style={{ width: `${it.estimateHours ? Math.min(100, (it.actualHours / it.estimateHours) * 100) : 0}%` }} /></div>
-            {!project.readOnly && <LogTime it={it} projectId={project.id} onLogged={() => { reload(); reloadProject(); }} />}
-          </div></div>}
-          {!isCustomer && <div className="stamp">{it.createdAt && <div>Created {fmtDate(it.createdAt)}</div>}{it.updatedAt && <div>Updated {fmtDate(it.updatedAt)}</div>}</div>}
-          {deleteBtn && <div className="mt-3">{deleteBtn}</div>}
+          {kids.length > 0 && <div className="small text-muted mb-2">Status follows its {it.type === 'MODULE' ? 'tasks' : 'sub-tasks'}.</div>}
+          <dl className="tk-props">
+            {!isCustomer && it.type !== 'MILESTONE' && <><dt>Assignee</dt><dd>{edit
+              ? <Select aria-label="Assigned to" value={it.assigneeId} onChange={(v) => save({ assigneeId: v || null })} placeholder="Unassigned" options={assignable.map((m) => ({ value: m.id, label: m.name }))} />
+              : assignee ? <span className="d-inline-flex align-items-center gap-2"><Avatar name={assignee.name} sm />{assignee.name}</span> : <span className="text-muted">Unassigned</span>}</dd></>}
+            {it.type !== 'MILESTONE' && <><dt>Start</dt><dd><InlineField label="start date" type="date" canEdit={edit} value={it.plannedStart} display={it.plannedStart ? fmtDate(it.plannedStart) : undefined} onSave={(v) => dates.change(it, { plannedStart: v || null })} /></dd></>}
+            <dt>{it.type === 'MILESTONE' ? 'Date' : 'Due'}</dt><dd><InlineField label="due date" type="date" canEdit={edit} value={it.plannedFinish} min={it.plannedStart || undefined} display={it.plannedFinish ? <DueChip date={it.plannedFinish} done={done} /> : undefined} onSave={(v) => dates.change(it, { plannedFinish: v || null })} /></dd>
+            {!isCustomer && it.type !== 'MILESTONE' && <><dt>Priority</dt><dd>{edit
+              ? <Select aria-label="Priority" value={it.priority} onChange={(v) => v && save({ priority: v })} options={['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((v) => ({ value: v, label: priorityLabel(v) }))} />
+              : <span className="d-inline-flex align-items-center gap-1"><PriorityIcon priority={it.priority} />{priorityLabel(it.priority)}</span>}</dd></>}
+            {!isCustomer && ['TASK', 'SUBTASK'].includes(it.type) && sprints.length > 0 && <><dt>Sprint</dt><dd>{sprintList.data.canManage && canEdit
+              ? <Select aria-label="Sprint" value={it.sprintId || ''} placeholder="No sprint" onChange={setSprint}
+                options={sprints.map((x) => ({ value: x.id, label: `${x.name}${x.status === 'ACTIVE' ? ' (running)' : x.status === 'COMPLETED' ? ' (done)' : ''}`, disabled: x.status === 'COMPLETED' && x.id !== it.sprintId }))} />
+              : sprint?.name || <span className="text-muted">No sprint</span>}</dd></>}
+            {!isCustomer && leaf && it.type !== 'MILESTONE' && <><dt>Estimate</dt><dd><InlineField label="estimate in hours" type="number" min="0" step="0.5" canEdit={edit} value={it.estimateHours ?? ''} display={it.estimateHours != null ? fmtHours(it.estimateHours) : undefined} onSave={(v) => save({ estimateHours: v === '' ? null : Number(v) })} /></dd></>}
+            {!isCustomer && project.customerVisible && <><dt>Client</dt><dd>{edit
+              ? <div className="form-check form-switch m-0"><input className="form-check-input" type="checkbox" role="switch" id="dcv" checked={!!it.customerVisible} onChange={(e) => save({ customerVisible: e.target.checked })} /><label className="form-check-label small" htmlFor="dcv">{it.customerVisible ? <><Globe size={13} /> Shared</> : <><Lock size={13} /> Team only</>}</label></div>
+              : it.customerVisible ? 'Shared' : 'Team only'}</dd></>}
+          </dl>
+          {it.type !== 'MILESTONE' && <div className="tk-card">
+            <div className="tk-card-h"><span>Progress</span><b>{done ? 100 : leaf ? it.percentComplete : it.progress ?? 0}%</b></div>
+            <div className="tk-bar"><span style={{ width: `${done ? 100 : leaf ? it.percentComplete : it.progress ?? 0}%` }} /></div>
+            {leaf && canEdit && !done && <div className="tk-steps" role="group" aria-label="Percent complete">{[0, 25, 50, 75].map((n) => <button key={n} className={Math.round(it.percentComplete / 25) * 25 === n ? 'on' : ''} onClick={() => save({ percentComplete: n })}>{n}%</button>)}</div>}
+          </div>}
+          {!isCustomer && leaf && it.type !== 'MILESTONE' && <div className="tk-card">
+            <div className="tk-card-h"><span>Time</span><b>{fmtHours(it.actualHours) || '0h'}{it.estimateHours ? <small> of {fmtHours(it.estimateHours)}</small> : ''}</b></div>
+            <div className="tk-bar"><span className={it.estimateHours && it.actualHours > it.estimateHours ? 'over' : ''} style={{ width: `${it.estimateHours ? Math.min(100, (it.actualHours / it.estimateHours) * 100) : 0}%` }} /></div>
+            <div className="small text-muted mt-1">{it.estimateHours ? (it.actualHours > it.estimateHours ? `${fmtHours(it.actualHours - it.estimateHours)} over the estimate` : `${fmtHours(it.estimateHours - it.actualHours)} left`) : 'No estimate set'}</div>
+            {!project.readOnly && <div className="mt-2"><LogTime it={it} projectId={project.id} onLogged={() => { reload(); reloadProject(); }} /></div>}
+          </div>}
+          {!isCustomer && <div className="tk-stamp">Created {fmtDate(it.createdAt)} · updated {fmtDate(it.updatedAt)}</div>}
+          {can('work.delete') && !project.readOnly && <ConfirmButton className="btn btn-sm btn-link text-danger p-0 mt-2" title={`Delete "${it.title}"?`} message="This removes it and anything inside it. Items with logged time can't be deleted — set them to Cancelled instead." confirmLabel="Delete" onConfirm={async () => { await del(`/projects/${project.id}/work-items/${it.id}`); toast('Deleted', 'success'); onClose(); reloadProject(); }}><Trash2 size={13} /> Delete this {labelize(it.type).toLowerCase()}</ConfirmButton>}
         </aside>
       </div>}
       {dates.dialog}
@@ -185,7 +192,7 @@ function Checklist({ it, canEdit, reload, projectId }) {
   const done = it.checklist.filter((c) => c.done).length;
   if (!canEdit && it.checklist.length === 0) return null;
   return (
-    <div className="mb-3"><h3 className="h-section">Checklist {it.checklist.length > 0 && <span className="text-muted fw-normal">{done}/{it.checklist.length}</span>}</h3>
+    <div className="mb-2"><h3>Checklist {it.checklist.length > 0 && <span className="text-muted fw-normal">{done}/{it.checklist.length}</span>}</h3>
       <ul className="list-plain">{it.checklist.map((c) => <li key={c.id}><input type="checkbox" className="form-check-input m-0" id={`ck-${c.id}`} checked={c.done} disabled={!canEdit} onChange={async () => { await patch(`${base}/${c.id}`, { done: !c.done }); reload(); }} />
         <label htmlFor={`ck-${c.id}`} className={`flex-grow-1 ${c.done ? 'text-decoration-line-through text-muted' : ''}`}>{c.text}</label>
         {canEdit && <button className="btn btn-sm btn-ghost btn-icon" aria-label="Remove checklist item" onClick={async () => { await del(`${base}/${c.id}`); reload(); }}><Trash2 size={13} /></button>}</li>)}</ul>

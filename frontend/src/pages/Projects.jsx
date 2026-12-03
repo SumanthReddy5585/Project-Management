@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, FolderKanban, Search, LayoutGrid, Table2, GanttChart, Check, ChevronRight, ChevronLeft, Users, CalendarDays, Layers, UserCheck } from 'lucide-react';
+import { Plus, FolderKanban, Search, LayoutGrid, Table2, GanttChart, Check, ChevronRight, ChevronLeft, Users, CalendarDays, Layers } from 'lucide-react';
 import { get, post } from '../api/client.js';
 import { useLoad, useDebounced } from '../lib/hooks.js';
 import { useLive } from '../lib/live.js';
@@ -237,7 +237,7 @@ export default function Projects() {
         : layout === 'timeline' ? <PortfolioTimeline rows={rows} />
         : (
           <div className="card" style={{ overflow: 'hidden' }}><div className="table-wrap"><table className="table table-hover mb-0">
-            <thead><tr><th>Project</th>{!isCustomer && <th>Manager</th>}<th>Status</th>{!isCustomer && <th title="Automatic: compared with the approved plan">Schedule</th>}<th title="The project manager's own rating">Manager's view</th><th style={{ width: 170 }}>Progress</th><th>Tasks</th><th>Milestones</th><th title="Planned end date (from the approved plan when there is one)">Planned end</th>{!isCustomer && <th>Team</th>}</tr></thead>
+            <thead><tr><th>Project</th>{!isCustomer && <th>Manager</th>}<th>Status</th>{!isCustomer && <th title="Automatic: compared with the approved plan">Schedule</th>}<th title="The project manager's own rating">Health</th><th style={{ width: 150 }}>Progress</th><th>Tasks</th><th title="Planned end date (from the approved plan when there is one)">Finish</th></tr></thead>
             <tbody>{rows.map((p) => (
               <tr key={p.id} className="row-link" onClick={() => nav(`/projects/${p.id}`)}>
                 <td style={{ minWidth: 240 }}><div className="d-flex align-items-center gap-2"><ProjectChip code={p.code} size={24} /><div className="min-w-0"><Link to={`/projects/${p.id}`} className="fw-semibold" onClick={(e) => e.stopPropagation()}>{p.name}</Link><div className="tk-meta"><span className="mono">{p.code}</span> · {p.customerName || 'Internal'}</div></div></div></td>
@@ -247,9 +247,7 @@ export default function Projects() {
                 <td><HealthBadge health={p.health} /></td>
                 <td><div className="d-flex align-items-center gap-2"><div className="meter flex-grow-1" style={{ '--pc': projectColor(p.code) }}><span style={{ width: `${p.progress || 0}%` }} /></div><span className="small num">{Math.round(p.progress || 0)}%</span></div></td>
                 <td className="small text-nowrap num">{p.counts?.open ?? '—'} open{(p.schedule ? p.schedule.delayed : p.counts?.overdue) ? <span className="text-danger fw-semibold"> · {p.schedule ? p.schedule.delayed : p.counts.overdue} late</span> : ''}</td>
-                <td className="small num">{p.milestones ? `${p.milestones.done}/${p.milestones.total}` : '—'}</td>
                 <td className="small text-nowrap"><CalendarDays size={12} className="text-muted" /> {fmtDate(p.schedule?.originalFinish || p.plannedFinish)}{p.schedule && p.schedule.status !== 'COMPLETED' && p.schedule.finishVariance > 0 && <div className="text-danger">expected {fmtDate(p.schedule.forecastFinish)}</div>}</td>
-                {!isCustomer && <td className="small num"><UserCheck size={13} className="text-muted" /> {p.teamSize ?? '—'}</td>}
               </tr>))}</tbody>
           </table></div></div>)}
       <div className="mt-3"><Pagination meta={data?.meta} onPage={setPage} /></div>

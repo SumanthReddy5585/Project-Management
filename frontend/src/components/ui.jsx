@@ -128,16 +128,22 @@ export const Stat = ({ label, value, hint, tone }) => (
 );
 
 // ---------- Modal / Drawer ----------
-function useFocusTrap(open, onClose) {
+function useFocusTrap(open, onClose, focusContainer = false) {
   const ref = useRef(null);
+  const close = useRef(onClose);
+  close.current = onClose; // the latest handler, without re-running the trap on every render
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement;
     const node = ref.current;
-    const first = node?.querySelector('input, select, textarea, button:not([data-close]), [href]');
-    (first || node)?.focus();
+    const first = focusContainer ? null : node?.querySelector('input, select, textarea, button:not([data-close]), [href]');
+    (first || node)?.focus({ preventScroll: true });
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key === 'Escape') {
+        // let an open menu or inline editor handle Escape first
+        if (e.defaultPrevented) return;
+        close.current?.();
+      }
       if (e.key === 'Tab' && node) {
         const f = [...node.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')];
         if (!f.length) return;
@@ -147,8 +153,8 @@ function useFocusTrap(open, onClose) {
     };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.(); };
-  }, [open, onClose]);
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.({ preventScroll: true }); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return ref;
 }
 
@@ -169,7 +175,7 @@ export function Modal({ open, title, onClose, children, footer, size }) {
 
 /** Jira-style issue dialog: a breadcrumb bar on top, then the content (usually main column + details column). */
 export function IssueDialog({ onClose, crumbs, actions, children, label }) {
-  const ref = useFocusTrap(true, onClose);
+  const ref = useFocusTrap(true, onClose, true);
   return (
     <div className="issue-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <section className="issue" role="dialog" aria-modal="true" aria-label={label} ref={ref} tabIndex={-1}>

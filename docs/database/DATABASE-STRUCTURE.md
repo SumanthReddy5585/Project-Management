@@ -1,6 +1,6 @@
 # O2 Support Hub - Database structure
 
-PostgreSQL schema `public` · 46 tables · 18 enum types · 64 foreign keys · 60 indexes · 8 migrations · generated 2026-12-03
+PostgreSQL schema `public` · 46 tables · 18 enum types · 65 foreign keys · 61 indexes · 9 migrations · generated 2026-12-03
 
 All primary keys are UUIDs. Timestamps are `timestamptz` (UTC); plain dates are `date`. Every business table is scoped to an organisation, directly or through its project. The original (approved) plan is protected by the trigger `o2_protect_original_baseline` on `Baseline` and `BaselineItem`. Columns ending in `Id` without an arrow (for example `assigneeId`, `createdById`) point to a row in another table — usually `User` — and are checked by the application rather than by a database foreign key. The authoritative model definition is `prisma/schema.prisma`; the SQL history is in `prisma/migrations/`.
 
@@ -44,6 +44,7 @@ erDiagram
   Organization ||--o{ Invitation : "organizationId"
   Project ||--o{ Issue : "projectId"
   Organization ||--o{ KnowledgeArticle : "organizationId"
+  Project ||--o{ KnowledgeArticle : "projectId"
   CustomerCompany ||--o{ Membership : "customerCompanyId"
   Organization ||--o{ Membership : "organizationId"
   User ||--o{ Membership : "userId"
@@ -128,6 +129,7 @@ Applied automatically, in order, by `scripts/db-migrate.js` on every start (alre
 1. `20261120000000_project_director`
 1. `20261123000000_designations_project_delete`
 1. `20261203000000_sprints`
+1. `20261204000000_sprint_review_resolutions_kb`
 
 ## Organisation, users and security
 
@@ -822,6 +824,8 @@ Support tickets: requester, client, project, type, priority, status, assignee, S
 | `csatRating` | integer | yes |  |  |
 | `csatComment` | text | yes |  |  |
 | `csatAt` | timestamptz | yes |  |  |
+| `resolutionNote` | text | yes |  |  |
+| `resolutionFileId` | uuid | yes |  |  |
 
 Indexes: ("assigneeId"); ("customerCompanyId"); unique ("organizationId", number); ("organizationId", status)
 
@@ -898,8 +902,11 @@ Help-centre / knowledge-base articles (public or internal).
 | `helpfulNo` | integer | no | `0` |  |
 | `createdAt` | timestamptz | no | `CURRENT_TIMESTAMP` |  |
 | `updatedAt` | timestamptz | no |  |  |
+| `projectId` | uuid | yes |  | → `Project.id` (on delete set null) |
+| `ticketId` | uuid | yes |  |  |
+| `fileId` | uuid | yes |  |  |
 
-Indexes: ("organizationId", published)
+Indexes: ("organizationId", published); ("projectId")
 
 ## Files and system
 
@@ -971,5 +978,6 @@ Migration history (which schema versions are applied).
 | `completedAt` | timestamptz | yes |  |  |
 | `createdAt` | timestamptz | no | `CURRENT_TIMESTAMP` |  |
 | `version` | integer | no | `1` |  |
+| `carriedOver` | jsonb | no | `'[]'::jsonb` |  |
 
 Indexes: unique ("projectId") WHERE (status = 'ACTIVE'::"SprintStatus"); unique ("projectId", number); ("projectId", "startDate")
