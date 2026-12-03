@@ -44,6 +44,7 @@ r.get('/work-items', async (req, res) => {
     phaseId: uuid.optional(), parentId: z.union([uuid, z.literal('root')]).optional(), assigneeId: z.union([uuid, z.literal('me'), z.literal('none')]).optional(),
     status: z.string().optional(), type: z.string().optional(), overdue: z.enum(['true', 'false']).optional(), label: z.string().max(40).optional(),
     all: z.enum(['true', 'false']).optional(), pageSize: z.coerce.number().int().min(1).max(500).default(100),
+    sprintId: z.union([uuid, z.literal('none')]).optional(),
   }), req.query);
   const statuses = q.status?.split(',').filter((s) => STATUS.safeParse(s).success);
   const types = q.type?.split(',').filter(Boolean);
@@ -53,6 +54,7 @@ r.get('/work-items', async (req, res) => {
     ...(q.assigneeId && access.internal && { assigneeId: q.assigneeId === 'me' ? req.auth.userId : q.assigneeId === 'none' ? null : q.assigneeId }),
     ...(statuses?.length && { status: { in: statuses } }), ...(types?.length && { type: { in: types } }),
     ...(q.label && access.internal && { labels: { has: q.label } }),
+    ...(q.sprintId && access.internal && { sprintId: q.sprintId === 'none' ? null : q.sprintId }),
     ...(q.overdue === 'true' && { plannedFinish: { lt: today() }, status: { notIn: ['DONE', 'CANCELLED'] } }),
     ...(q.q && { OR: [{ title: { contains: q.q, mode: 'insensitive' } }, ...(/^\d+$/.test(q.q) ? [{ number: Number(q.q) }] : [])] }),
   };
@@ -520,7 +522,7 @@ r.get('/plan-items', async (req, res) => {
     phases: phases.map((ph) => ({ id: ph.id, name: ph.name, sortOrder: ph.sortOrder, version: ph.version })),
     rows: rows.map((x) => ({
       id: x.id, number: x.number, key: `${p.code}-${x.number}`, type: x.type, title: x.title, phaseId: x.phaseId, parentId: x.parentId, isParent: parents.has(x.id),
-      assigneeId: x.assigneeId, status: x.status, version: x.version, estimateHours: x.estimateHours == null ? null : Number(x.estimateHours),
+      assigneeId: x.assigneeId, status: x.status, version: x.version, estimateHours: x.estimateHours == null ? null : Number(x.estimateHours), sprintId: x.sprintId,
       start: fmtDate(x.plannedStart), finish: fmtDate(x.plannedFinish), fixedStart: fmtDate(x.startConstraint),
       durationDays: x.type === 'MILESTONE' ? 0 : x.plannedStart && x.plannedFinish ? Math.max(1, workingDaysBetween(x.plannedStart, x.plannedFinish, cal)) : null,
       after: after.get(x.id) || [],

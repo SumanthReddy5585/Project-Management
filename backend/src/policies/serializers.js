@@ -31,7 +31,7 @@ export function workItem(i, access, extra = {}) {
   return {
     ...base, assigneeId: i.assigneeId, priority: i.priority, actualStart: fmtDate(i.actualStart), actualFinish: fmtDate(i.actualFinish),
     fixedStart: i.startConstraint === undefined ? undefined : fmtDate(i.startConstraint),
-    estimateHours: num(i.estimateHours), customerVisible: i.customerVisible, labels: i.labels, version: i.version,
+    estimateHours: num(i.estimateHours), customerVisible: i.customerVisible, labels: i.labels, version: i.version, sprintId: i.sprintId ?? null,
     createdAt: i.createdAt, updatedAt: i.updatedAt, ...extra.internal,
   };
 }

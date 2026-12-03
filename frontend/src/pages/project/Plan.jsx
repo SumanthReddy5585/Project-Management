@@ -7,7 +7,7 @@ import { useLive, emitLocal } from '../../lib/live.js';
 import { fmtDate, fmtMoney } from '../../lib/format.js';
 import { Avatar, Card, ErrorBox, Field, Loading, Modal, Notice, useToast, fieldErrors, Empty } from '../../components/ui.jsx';
 import { TaskVarChip, DaysVar, diffText, verdict, TASK_GROUPS } from '../../lib/schedule.jsx';
-import { PlanBuilder } from './PlanBuilder.jsx';
+import { PlanBuilder, ProjectSprints } from './PlanBuilder.jsx';
 import { useProject } from './Workspace.jsx';
 
 /** Plan tab: build the plan → approve & lock it as the ORIGINAL plan → track the working plan against it. */
@@ -253,6 +253,7 @@ function PlanVsOriginal({ plan }) {
       <Card title="Timeline: approved plan vs now" className="mb-3">
         <PlanTimeline plan={plan} />
       </Card>
+      <ProjectSprints />
       <WorkingPlanEditor />
       <Card title="Tasks compared with the approved plan" actions={<Link to="../timeline" className="small fw-semibold d-inline-flex align-items-center gap-1"><GanttChart size={14} /> Open the Gantt chart</Link>}>
         <div className="seg-tabs mb-2" role="tablist">{TASK_GROUPS.map((g) => <button key={g[0]} role="tab" aria-selected={tab === g[0]} className={`${tab === g[0] ? 'on' : ''} ${g[0] === 'late' && count(g) ? 'alert' : ''}`} onClick={() => setTab(g[0])}>{g[1]} <span className="n">{count(g)}</span></button>)}</div>

@@ -20,6 +20,7 @@ import fileRoutes from './routes/files.js';
 import timeRoutes from './routes/time.js';
 import ticketRoutes from './routes/tickets.js';
 import deliverableRoutes from './routes/deliverables.js';
+import sprintRoutes from './routes/sprints.js';
 import reportRoutes from './routes/reports.js';
 import liveRoutes from './routes/live.js';
 import supportRoutes from './routes/support.js';
@@ -62,6 +63,7 @@ export function createApp() {
   api.use('/projects', projectRoutes);
   api.use('/projects/:projectId', workRoutes);
   api.use('/projects/:projectId', deliverableRoutes);
+  api.use('/projects/:projectId', sprintRoutes);
   api.use('/', collabRoutes);
   api.use('/files', fileRoutes);
   api.use('/time', timeRoutes);

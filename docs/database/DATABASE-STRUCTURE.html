@@ -2,7 +2,7 @@
 <style>body{font:14px/1.55 "Segoe UI",Inter,Arial,sans-serif;max-width:1120px;margin:2rem auto;padding:0 1rem;color:#0f172a}h1{border-bottom:3px solid #0a3df0;padding-bottom:.4rem}h2{margin-top:2.4rem;border-bottom:1px solid #e2e8f0;padding-bottom:.3rem}h3{margin-top:1.7rem;color:#0a3df0}table{border-collapse:collapse;width:100%;font-size:13px;margin:.4rem 0}th,td{border:1px solid #e2e8f0;padding:4px 8px;text-align:left;vertical-align:top}th{background:#f6f6f7}code{background:#f1f5f9;padding:0 3px;border-radius:3px;font-size:12px}pre.mermaid{background:#fff;border:1px solid #e2e8f0;padding:1rem;overflow:auto;font-size:12px}@media print{pre.mermaid{display:none}h2{page-break-before:auto}}</style>
 <script type="module">try{const m=await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");m.default.initialize({startOnLoad:true,er:{useMaxWidth:false}});}catch(e){}</script>
 </head><body><h1 id="o2-support-hub-database-structure">O2 Support Hub - Database structure</h1>
-<p>PostgreSQL schema <code>public</code> · 45 tables · 17 enum types · 62 foreign keys · 56 indexes · 7 migrations · generated 2026-11-23</p>
+<p>PostgreSQL schema <code>public</code> · 46 tables · 18 enum types · 64 foreign keys · 60 indexes · 8 migrations · generated 2026-12-03</p>
 <p>All primary keys are UUIDs. Timestamps are <code>timestamptz</code> (UTC); plain dates are <code>date</code>. Every business table is scoped to an organisation, directly or through its project. The original (approved) plan is protected by the trigger <code>o2_protect_original_baseline</code> on <code>Baseline</code> and <code>BaselineItem</code>. Columns ending in <code>Id</code> without an arrow (for example <code>assigneeId</code>, <code>createdById</code>) point to a row in another table — usually <code>User</code> — and are checked by the application rather than by a database foreign key. The authoritative model definition is <code>prisma/schema.prisma</code>; the SQL history is in <code>prisma/migrations/</code>.</p>
 <h2 id="contents">Contents</h2>
 <ul>
@@ -12,6 +12,7 @@
 <li><strong>Collaboration and governance</strong>: <a href="#comment">Comment</a>, <a href="#discussion">Discussion</a>, <a href="#statusupdate">StatusUpdate</a>, <a href="#deliverable">Deliverable</a>, <a href="#deliverableversion">DeliverableVersion</a>, <a href="#approval">Approval</a>, <a href="#risk">Risk</a>, <a href="#issue">Issue</a>, <a href="#decision">Decision</a>, <a href="#changerequest">ChangeRequest</a></li>
 <li><strong>Support desk</strong>: <a href="#ticket">Ticket</a>, <a href="#ticketcategory">TicketCategory</a>, <a href="#ticketlink">TicketLink</a>, <a href="#slapolicy">SlaPolicy</a>, <a href="#cannedresponse">CannedResponse</a>, <a href="#knowledgearticle">KnowledgeArticle</a></li>
 <li><strong>Files and system</strong>: <a href="#fileobject">FileObject</a>, <a href="#fileblob">FileBlob</a>, <a href="#prismamigrations">_prisma_migrations</a></li>
+<li><strong>Other</strong>: <a href="#sprint">Sprint</a></li>
 <li><a href="#relationship-diagram">Relationship diagram</a> · <a href="#enum-types">Enum types</a> · <a href="#triggers">Triggers</a> · <a href="#migrations">Migrations</a></li>
 </ul>
 <h2 id="relationship-diagram">Relationship diagram</h2>
@@ -58,6 +59,7 @@
   Organization ||--o{ Session : &quot;organizationId&quot;
   User ||--o{ Session : &quot;userId&quot;
   Organization ||--o{ SlaPolicy : &quot;organizationId&quot;
+  Project ||--o{ Sprint : &quot;projectId&quot;
   Project ||--o{ StatusUpdate : &quot;projectId&quot;
   Organization ||--o{ Team : &quot;organizationId&quot;
   Team ||--o{ TeamMember : &quot;teamId&quot;
@@ -76,6 +78,7 @@
   Organization ||--o{ Timesheet : &quot;organizationId&quot;
   Phase ||--o{ WorkItem : &quot;phaseId&quot;
   Project ||--o{ WorkItem : &quot;projectId&quot;
+  Sprint ||--o{ WorkItem : &quot;sprintId&quot;
   WorkItem ||--o{ WorkItemCollaborator : &quot;workItemId&quot;
   Organization ||--o{ WorkingCalendar : &quot;organizationId&quot;
 </pre>
@@ -131,6 +134,10 @@
 <tr>
 <td><code>RegisterStatus</code></td>
 <td>OPEN, IN_PROGRESS, CLOSED</td>
+</tr>
+<tr>
+<td><code>SprintStatus</code></td>
+<td>PLANNED, ACTIVE, COMPLETED</td>
 </tr>
 <tr>
 <td><code>TicketStatus</code></td>
@@ -193,6 +200,7 @@
 <li><code>20261119000000_auto_schedule</code></li>
 <li><code>20261120000000_project_director</code></li>
 <li><code>20261123000000_designations_project_delete</code></li>
+<li><code>20261203000000_sprints</code></li>
 </ol>
 <h2 id="organisation-users-and-security">Organisation, users and security</h2>
 <h3 id="organization">Organization</h3>
@@ -1745,9 +1753,16 @@
 <td></td>
 <td></td>
 </tr>
+<tr>
+<td><code>sprintId</code></td>
+<td>uuid</td>
+<td>yes</td>
+<td></td>
+<td>→ <code>Sprint.id</code> (on delete set null)</td>
+</tr>
 </tbody>
 </table>
-<p>Indexes: ("assigneeId"); unique ("projectId", number); ("projectId", "parentId"); ("projectId", "phaseId")</p>
+<p>Indexes: ("assigneeId"); unique ("projectId", number); ("projectId", "parentId"); ("projectId", "phaseId"); ("sprintId")</p>
 <h3 id="workitemcollaborator">WorkItemCollaborator</h3>
 <p>Extra people on a work item.</p>
 <table>
@@ -3917,4 +3932,104 @@
 <td></td>
 </tr>
 </tbody>
-</table></body></html>
+</table>
+<h2 id="other">Other</h2>
+<h3 id="sprint">Sprint</h3>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Null</th>
+<th>Default</th>
+<th>Key / reference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>uuid</td>
+<td>no</td>
+<td></td>
+<td><strong>PK</strong></td>
+</tr>
+<tr>
+<td><code>projectId</code></td>
+<td>uuid</td>
+<td>no</td>
+<td></td>
+<td>→ <code>Project.id</code> (on delete cascade)</td>
+</tr>
+<tr>
+<td><code>number</code></td>
+<td>integer</td>
+<td>no</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>text</td>
+<td>no</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>goal</code></td>
+<td>text</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>startDate</code></td>
+<td>date</td>
+<td>no</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>endDate</code></td>
+<td>date</td>
+<td>no</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>SprintStatus</td>
+<td>no</td>
+<td><code>'PLANNED'::"SprintStatus"</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>startedAt</code></td>
+<td>timestamptz</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>completedAt</code></td>
+<td>timestamptz</td>
+<td>yes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>createdAt</code></td>
+<td>timestamptz</td>
+<td>no</td>
+<td><code>CURRENT_TIMESTAMP</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>integer</td>
+<td>no</td>
+<td><code>1</code></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Indexes: unique ("projectId") WHERE (status = 'ACTIVE'::"SprintStatus"); unique ("projectId", number); ("projectId", "startDate")</p></body></html>

@@ -23,25 +23,43 @@ r.get('/week', async (req, res) => {
   requireOrg(req.auth, 'time.log');
   const { weekStart } = parse(z.object({ weekStart: dateOnly.optional() }), req.query);
   const ws = weekStartOf(weekStart ?? new Date().toISOString().slice(0, 10));
-  const sheet = await prisma.timesheet.findUnique({ where: { userId_weekStart: { userId: req.auth.userId, weekStart: toDate(ws) } }, include: { entries: { orderBy: { date: 'asc' } } } });
+  const we = addDays(ws, 6);
+  const sheet = await prisma.timesheet.findUnique({ where: { userId_weekStart: { userId: req.auth.userId, weekStart: toDate(ws) } }, include: { entries: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] } } });
+  // projects you can log on: you are on the team, the project runs and its plan is approved
   const memberships = await prisma.projectMember.findMany({ where: { userId: req.auth.userId, role: { in: ['MANAGER', 'MEMBER'] }, project: { status: { in: ['ACTIVE', 'ON_HOLD', 'COMPLETED'] } } },
-    include: { project: { select: { id: true, code: true, name: true, billingEnabled: true } } } });
-  const items = await prisma.workItem.findMany({ where: { projectId: { in: memberships.map((m) => m.projectId) }, type: { in: ['TASK', 'SUBTASK'] }, status: { notIn: ['CANCELLED'] },
-    OR: [{ assigneeId: req.auth.userId }, { collaborators: { some: { userId: req.auth.userId } } }] }, select: { id: true, projectId: true, number: true, title: true, status: true }, take: 500 });
+    include: { project: { select: { id: true, code: true, name: true, billingEnabled: true, planApprovedAt: true, status: true } } } });
+  const loggedOn = new Set((sheet?.entries ?? []).map((e) => e.projectId));
+  const projects = memberships.map((m) => m.project).filter((p) => p.planApprovedAt || loggedOn.has(p.id));
+  const items = await prisma.workItem.findMany({ where: { projectId: { in: projects.map((p) => p.id) }, type: { in: ['TASK', 'SUBTASK'] }, status: { notIn: ['CANCELLED'] },
+    OR: [{ assigneeId: req.auth.userId }, { collaborators: { some: { userId: req.auth.userId } } }, { id: { in: (sheet?.entries ?? []).map((e) => e.workItemId).filter(Boolean) } }] },
+    select: { id: true, projectId: true, number: true, title: true, status: true, type: true, plannedStart: true, plannedFinish: true, estimateHours: true, parent: { select: { title: true } } }, take: 800 });
+  // hours already logged per task (all weeks), so people see what is left
+  const logged = items.length ? await prisma.timeEntry.groupBy({ by: ['workItemId'], where: { workItemId: { in: items.map((i) => i.id) }, userId: req.auth.userId }, _sum: { hours: true } }) : [];
+  const loggedBy = new Map(logged.map((l) => [l.workItemId, Number(l._sum.hours ?? 0)]));
+  // the rows of last week, to copy them in one click
+  const prev = await prisma.timeEntry.findMany({ where: { userId: req.auth.userId, date: { gte: toDate(addDays(ws, -7)), lt: toDate(ws) } }, select: { projectId: true, workItemId: true }, distinct: ['projectId', 'workItemId'] });
+  const me = await prisma.user.findUnique({ where: { id: req.auth.userId }, select: { weeklyCapacityHours: true } });
   const reviewer = sheet?.reviewedById ? await prisma.user.findUnique({ where: { id: sheet.reviewedById }, select: { name: true } }) : null;
+  const pids = new Set(projects.map((p) => p.id));
   res.json({
-    weekStart: ws, days: [...Array(7)].map((_, i) => addDays(ws, i)),
+    weekStart: ws, days: [...Array(7)].map((_, i) => addDays(ws, i)), today: new Date().toISOString().slice(0, 10),
+    capacityHours: Number(me?.weeklyCapacityHours ?? 40),
     timesheet: sheet ? { id: sheet.id, status: sheet.status, version: sheet.version, submittedAt: sheet.submittedAt, reviewedAt: sheet.reviewedAt, reviewNote: sheet.reviewNote, reviewerName: reviewer?.name ?? null } : { id: null, status: 'DRAFT', version: 0 },
     entries: (sheet?.entries ?? []).map(entryOut),
-    projects: memberships.map((m) => m.project),
-    workItems: items,
+    projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, billingEnabled: p.billingEnabled, canLog: Boolean(p.planApprovedAt) && p.status !== 'COMPLETED' })),
+    workItems: items.map((i) => ({ id: i.id, projectId: i.projectId, number: i.number, title: i.title, status: i.status, type: i.type, parentTitle: i.parent?.title ?? null,
+      plannedStart: fmtDate(i.plannedStart), plannedFinish: fmtDate(i.plannedFinish), estimateHours: i.estimateHours == null ? null : Number(i.estimateHours), loggedHours: loggedBy.get(i.id) ?? 0,
+      thisWeek: Boolean(i.plannedStart && i.plannedFinish && fmtDate(i.plannedStart) <= we && fmtDate(i.plannedFinish) >= ws && i.status !== 'DONE') })),
+    lastWeekRows: prev.filter((x) => pids.has(x.projectId)),
   });
 });
 
 const entryBody = z.object({ projectId: uuid, workItemId: uuid.nullable().optional(), date: dateOnly, hours: z.number().gt(0).max(24).multipleOf(0.25, 'Use quarter hours'),
   billable: z.boolean().default(false), note: z.string().max(1000).nullable().optional() });
 
-async function validateEntry(auth, b, excludeId) {
+async function validateEntry(auth, b, excludeIds) {
+  const excludeId = Array.isArray(excludeIds) ? null : excludeIds;
+  const exclude = Array.isArray(excludeIds) ? excludeIds : excludeId ? [excludeId] : [];
   const a = await projectAccess(auth, b.projectId);
   a.require('time.log');
   if (a.isCustomer) throw forbidden();
@@ -50,7 +68,7 @@ async function validateEntry(auth, b, excludeId) {
   if (b.workItemId && !(await prisma.workItem.findFirst({ where: { id: b.workItemId, projectId: b.projectId, type: { not: 'MODULE' } } }))) throw badRequest('Work item not found in this project');
   if (b.billable && !a.project.billingEnabled) throw badRequest('Billing is not enabled for this project');
   if (b.date > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) throw badRequest('Time cannot be logged in the future');
-  const day = await prisma.timeEntry.aggregate({ where: { userId: auth.userId, date: toDate(b.date), ...(excludeId && { id: { not: excludeId } }) }, _sum: { hours: true } });
+  const day = await prisma.timeEntry.aggregate({ where: { userId: auth.userId, date: toDate(b.date), ...(exclude.length && { id: { notIn: exclude } }) }, _sum: { hours: true } });
   if (Number(day._sum.hours ?? 0) + b.hours > 24) throw badRequest('Total hours for a day cannot exceed 24');
 }
 
@@ -66,6 +84,40 @@ r.post('/entries', async (req, res) => {
     return row;
   });
   res.status(201).json(entryOut(e));
+});
+
+/**
+ * One cell of the weekly grid: set the hours for a task (or general project time) on a day.
+ * Replaces whatever was logged in that cell; 0 clears it.
+ */
+r.put('/cell', async (req, res) => {
+  requireOrg(req.auth, 'time.log');
+  const b = parse(z.object({ projectId: uuid, workItemId: uuid.nullable().default(null), date: dateOnly,
+    hours: z.number().min(0).max(24).multipleOf(0.25, 'Use quarter hours, e.g. 1.5 or 2.25'), note: z.string().max(1000).nullable().optional(), billable: z.boolean().optional() }), req.body);
+  const sheetWeek = toDate(weekStartOf(b.date));
+  const existing = await prisma.timeEntry.findMany({ where: { userId: req.auth.userId, projectId: b.projectId, workItemId: b.workItemId, date: toDate(b.date) }, orderBy: { createdAt: 'asc' } });
+  const sheet = await prisma.timesheet.findUnique({ where: { userId_weekStart: { userId: req.auth.userId, weekStart: sheetWeek } } });
+  if (sheet && LOCKED.has(sheet.status)) throw conflict(`This week is ${sheet.status.toLowerCase()} and locked`);
+  if (b.hours > 0) await validateEntry(req.auth, { ...b, billable: b.billable ?? existing[0]?.billable ?? false }, existing.map((e) => e.id));
+  const result = await prisma.$transaction(async (tx) => {
+    if (b.hours === 0) {
+      if (existing.length) await tx.timeEntry.deleteMany({ where: { id: { in: existing.map((e) => e.id) } } });
+      await audit(tx, req.auth, { action: 'time.cleared', entityType: 'TimeEntry', entityId: existing[0]?.id ?? b.projectId, projectId: b.projectId, metadata: { date: b.date } }, req.ip);
+      return null;
+    }
+    const s2 = await sheetFor(tx, req.auth, b.date);
+    const data = { hours: b.hours, ...(b.note !== undefined && { note: b.note || null }), ...(b.billable !== undefined && { billable: b.billable }) };
+    let row;
+    if (existing.length) {
+      row = await tx.timeEntry.update({ where: { id: existing[0].id }, data: { ...data, note: b.note !== undefined ? b.note || null : existing.map((e) => e.note).filter(Boolean).join('; ') || null } });
+      if (existing.length > 1) await tx.timeEntry.deleteMany({ where: { id: { in: existing.slice(1).map((e) => e.id) } } });
+    } else {
+      row = await tx.timeEntry.create({ data: { organizationId: req.auth.orgId, userId: req.auth.userId, timesheetId: s2.id, projectId: b.projectId, workItemId: b.workItemId, date: toDate(b.date), hours: b.hours, billable: b.billable ?? false, note: b.note || null } });
+    }
+    await audit(tx, req.auth, { action: 'time.logged', entityType: 'TimeEntry', entityId: row.id, projectId: b.projectId, metadata: { hours: b.hours, date: b.date } }, req.ip);
+    return row;
+  });
+  res.json(result ? entryOut(result) : { cleared: true });
 });
 
 async function ownEntry(auth, id) {
@@ -128,13 +180,15 @@ r.get('/approvals', async (req, res) => {
   const users = await prisma.user.findMany({ where: { id: { in: sheets.map((s) => s.userId) } }, select: { id: true, name: true } });
   const projects = await prisma.project.findMany({ where: { id: { in: [...new Set(sheets.flatMap((s) => s.entries.map((e) => e.projectId)))] } }, select: { id: true, code: true, name: true } });
   const un = new Map(users.map((u) => [u.id, u.name])); const pc = new Map(projects.map((p) => [p.id, p]));
+  const tasks = await prisma.workItem.findMany({ where: { id: { in: [...new Set(sheets.flatMap((s) => s.entries.map((e) => e.workItemId)).filter(Boolean))] } }, select: { id: true, number: true, title: true, projectId: true } });
   const out = [];
   for (const s of sheets) {
     const pids = [...new Set(s.entries.map((e) => e.projectId))];
     out.push({ id: s.id, userId: s.userId, userName: un.get(s.userId), weekStart: fmtDate(s.weekStart), status: s.status, version: s.version, submittedAt: s.submittedAt, reviewNote: s.reviewNote,
       totalHours: s.entries.reduce((a, e) => a + Number(e.hours), 0), billableHours: s.entries.filter((e) => e.billable).reduce((a, e) => a + Number(e.hours), 0),
       projects: pids.map((id) => pc.get(id)), canReview: s.status === 'SUBMITTED' && (await canReview(req.auth, s, pids)),
-      entries: s.entries.map(entryOut) });
+      entries: s.entries.map(entryOut), tasks: tasks.filter((t) => s.entries.some((e) => e.workItemId === t.id)),
+      days: [...Array(7)].map((_, i) => addDays(fmtDate(s.weekStart), i)) });
   }
   res.json(paged(out, out.length, { ...q, pageSize: 200 }));
 });

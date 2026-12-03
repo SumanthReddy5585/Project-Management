@@ -275,7 +275,7 @@ export function Select({ value, onChange, options, placeholder, id, required, di
   return (
     <select id={id} className="form-select" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} required={required} disabled={disabled} aria-label={aria}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
     </select>
   );
 }

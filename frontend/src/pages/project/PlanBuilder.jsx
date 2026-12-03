@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2, Flag, Pin, PinOff, ChevronDown, CalendarDays, Check, ListTodo, Pencil, CornerDownRight, ListPlus, X } from 'lucide-react';
-import { get, post, patch, del } from '../../api/client.js';
+import { Plus, Trash2, Flag, Pin, PinOff, ChevronDown, CalendarDays, Check, ListTodo, Pencil, CornerDownRight, ListPlus, X, Zap, Play, CheckCheck, Wand2 } from 'lucide-react';
+import { get, post, patch, put, del } from '../../api/client.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useLive, emitLocal } from '../../lib/live.js';
 import { fmtDate } from '../../lib/format.js';
-import { ConfirmButton, ErrorBox, Loading, StatusBadge, useToast } from '../../components/ui.jsx';
+import { ConfirmButton, ErrorBox, Loading, Modal, Field, StatusBadge, useToast } from '../../components/ui.jsx';
 import { useProject } from './Workspace.jsx';
 import { DateCell, movedText } from './DateChange.jsx';
 
@@ -32,7 +32,8 @@ export function PlanBuilder({ compact = false }) {
   const { project, people, reload: reloadProject } = useProject();
   const toast = useToast();
   const plan = useLoad(() => get(`/projects/${project.id}/plan-items`), [project.id]);
-  useLive((e) => e.type === 'work.changed' && e.projectId === project.id, () => plan.reload({ silent: true }), [project.id]);
+  const sp = useLoad(() => get(`/projects/${project.id}/sprints`).catch(() => ({ data: [], canManage: false })), [project.id]);
+  useLive((e) => e.type === 'work.changed' && e.projectId === project.id, () => { plan.reload({ silent: true }); sp.reload({ silent: true }); }, [project.id]);
   const assignable = people.filter((m) => ['MANAGER', 'MEMBER'].includes(m.role));
   const d = plan.data;
   const [subFor, setSubFor] = useState(null); // the task a sub-task is being added to
@@ -53,6 +54,18 @@ export function PlanBuilder({ compact = false }) {
   if (plan.loading && !d) return <Loading rows={6} />;
   if (plan.error) return <ErrorBox error={plan.error} onRetry={plan.reload} />;
   const canEdit = d.canEdit;
+  const sprints = sp.data?.data || [];
+  const showSprint = sprints.length > 0;
+  const canSprint = Boolean(sp.data?.canManage);
+  const setSprint = async (rows, sprintId) => {
+    try {
+      await put(`/projects/${project.id}/sprints/assign`, { itemIds: rows.map((r) => r.id), sprintId: sprintId || null });
+      const s = sprints.find((x) => x.id === sprintId);
+      toast(rows.length === 1 ? `${rows[0].title} → ${s ? s.name : 'no sprint'}` : `${rows.length} tasks → ${s ? s.name : 'no sprint'}`, 'success');
+      plan.reload({ silent: true }); sp.reload({ silent: true });
+      emitLocal({ type: 'work.changed', projectId: project.id, self: true });
+    } catch (e) { fail(e); sp.reload({ silent: true }); }
+  };
   const span = { from: d.calculatedStart || d.projectStart, to: d.calculatedFinish || d.projectFinish };
   const spanDays = Math.max(1, dnum(span.to) - dnum(span.from) + 1);
 
@@ -105,8 +118,8 @@ export function PlanBuilder({ compact = false }) {
         <section className="pb-stage" key={g.id ?? 'none'}>
           <StageHead group={g} index={gi} canEdit={canEdit && Boolean(g.phase)} onRename={(name) => renameStage(g.phase, name)} />
           <div className="table-responsive">
-            <table className="table pb-table align-middle mb-0">
-              <thead><tr><th className="c-num">#</th><th>Task</th><th className="c-owner">Who</th><th className="c-days">Days</th><th className="c-after">Starts after</th><th className="c-date">Start</th><th className="c-date">Finish</th><th className="c-bar"><span className="visually-hidden">Timeline</span></th><th className="c-act" /></tr></thead>
+            <table className={`table pb-table align-middle mb-0 ${showSprint ? "with-sprint" : ""}`}>
+              <thead><tr><th className="c-num">#</th><th>Task</th><th className="c-owner">Who</th><th className="c-days">Days</th><th className="c-after">Starts after</th><th className="c-date">Start</th><th className="c-date">Finish</th>{showSprint && <th className="c-sprint">Sprint</th>}<th className="c-bar"><span className="visually-hidden">Timeline</span></th><th className="c-act" /></tr></thead>
               <tbody>
                 {g.rows.map((r, i) => {
                   // the "add a sub-task" row goes after the last row inside the task
@@ -115,17 +128,20 @@ export function PlanBuilder({ compact = false }) {
                   const showAdd = parent && inside(r) && !(g.rows[i + 1] && inside(g.rows[i + 1]));
                   return [
                     <Row key={r.id} r={r} flat={flat} byId={byId} people={assignable} canEdit={canEdit} span={span} spanDays={spanDays} code={project.code}
+                      sprints={showSprint ? sprints : null} canSprint={canSprint} onSprint={setSprint}
                       onUpdate={update} onRemove={remove} onAddSub={(row) => setSubFor(row.id)} />,
-                    showAdd && <AddRow key={`add-${subFor}`} parent={parent} group={g} flat={flat} groups={groups} people={assignable} onAdd={add} onClose={() => setSubFor(null)} />,
+                    showAdd && <AddRow key={`add-${subFor}`} parent={parent} group={g} flat={flat} groups={groups} people={assignable} onAdd={add} onClose={() => setSubFor(null)} sprintCol={showSprint} />,
                   ];
                 })}
-                {canEdit && <AddRow group={g} flat={flat} groups={groups} people={assignable} onAdd={add} />}
+                {canEdit && <AddRow group={g} flat={flat} groups={groups} people={assignable} onAdd={add} sprintCol={showSprint} />}
               </tbody>
             </table>
           </div>
         </section>
       ))}
       {canEdit && <AddStage onAdd={addStage} />}
+      {!compact && sp.data && (canSprint || showSprint) && <PlanSprints sprints={sprints} info={sp.data} canManage={canSprint}
+        onChanged={() => { sp.reload({ silent: true }); plan.reload({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />}
       {!compact && <PlanMilestones rows={milestones} canEdit={canEdit} approved={d.approved} code={project.code} projectStart={d.projectStart} onAdd={add} onUpdate={update} onRemove={remove} />}
     </div>
   );
@@ -295,7 +311,7 @@ function Bar({ r, span, spanDays }) {
   return <div className="pb-bar-track"><span className={`pb-bar ${r.isParent ? 'parent' : ''} ${r.status === 'DONE' ? 'done' : ''}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /></div>;
 }
 
-function Row({ r, flat, byId, people, canEdit, span, spanDays, code, onUpdate, onRemove, onAddSub }) {
+function Row({ r, flat, byId, people, canEdit, span, spanDays, code, onUpdate, onRemove, onAddSub, sprints, canSprint, onSprint }) {
   const [fixing, setFixing] = useState(false);
   const ms = r.type === 'MILESTONE';
   const done = r.status === 'DONE';
@@ -340,6 +356,8 @@ function Row({ r, flat, byId, people, canEdit, span, spanDays, code, onUpdate, o
           </span>}
       </td>
       <td className="c-date">{ms ? <span className="text-muted small">—</span> : r.finish ? fmtDate(r.finish) : '—'}</td>
+      {sprints && <td className="c-sprint">{ms || r.type === 'MODULE' ? <span className="text-muted small">—</span>
+        : <SprintPick value={r.sprintId} sprints={sprints} disabled={!canSprint || done} label={`Sprint for ${code}-${r.number}`} onPick={(v) => onSprint([r], v)} />}</td>}
       <td className="c-bar"><Bar r={r} span={span} spanDays={spanDays} /></td>
       <td className="c-act text-nowrap">
         {canEdit && r.type === 'TASK' && !done && r.status !== 'CANCELLED' && <button className="btn btn-ghost btn-icon btn-sm pb-hover pb-sub" title="Add a sub-task" aria-label={`Add a sub-task to ${code}-${r.number}`} onClick={() => onAddSub(r)}><ListPlus size={14} /></button>}
@@ -350,7 +368,7 @@ function Row({ r, flat, byId, people, canEdit, span, spanDays, code, onUpdate, o
   );
 }
 
-function AddRow({ group, flat, groups, people, onAdd, parent = null, onClose }) {
+function AddRow({ group, flat, groups, people, onAdd, parent = null, onClose, sprintCol = false }) {
   // "previous task" = the last task in this stage, or the last task of the stages before it;
   // for a sub-task: the last sub-task of the same task (the first one simply starts with its task)
   const gi = groups.indexOf(group);
@@ -392,6 +410,7 @@ function AddRow({ group, flat, groups, people, onAdd, parent = null, onClose }) 
       <td className="c-after">{parent && !prev ? <span className="small text-muted" title="The first sub-task starts when its task starts">When its task starts</span>
         : <AfterPicker ids={ids} mode={mode} prev={prev} options={waitOptions(flat, null, { newChildOf: parent })} code="" label={parent ? 'What the new sub-task waits for' : 'What the new task waits for'} emptyText={parent ? 'With its task' : 'Project start'} onPick={({ mode: m, ids: x }) => setF({ ...f, mode: m, ids: x })} />}</td>
       <td className="c-date" colSpan={2}><span className="small text-muted">Calculated</span></td>
+      {sprintCol && <td className="c-sprint"><span className="small text-muted">Set after adding</span></td>}
       <td className="c-bar" />
       <td className="c-act text-nowrap"><button className="btn btn-sm btn-primary" disabled={busy || !f.title.trim()} onClick={submit}>{busy ? 'Adding…' : 'Add'}</button>
         {parent && <button className="btn btn-sm btn-ghost btn-icon ms-1" title="Done adding sub-tasks" aria-label="Done adding sub-tasks" onClick={onClose}><X size={14} /></button>}</td>
@@ -410,5 +429,115 @@ function AddStage({ onAdd }) {
       <button className="btn btn-sm btn-primary" disabled={!name.trim()}>Add stage</button>
       <button type="button" className="btn btn-sm btn-light" onClick={() => setOpen(false)}>Cancel</button>
     </form>
+  );
+}
+
+
+const shortDate = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
+const sprintLabel = (s) => `${s.name} · ${shortDate(s.startDate)}–${shortDate(s.endDate)}`;
+
+/** The sprint a task or sub-task is planned in. */
+function SprintPick({ value, sprints, disabled, label, onPick }) {
+  const cur = sprints.find((s) => s.id === value);
+  return (
+    <select className={`form-select form-select-sm pb-sprint ${cur ? `on ${cur.status.toLowerCase()}` : ''}`} value={value || ''} disabled={disabled} aria-label={label} title={cur ? sprintLabel(cur) : 'Not in a sprint'}
+      onChange={(e) => onPick(e.target.value || null)}>
+      <option value="">No sprint</option>
+      {sprints.map((s) => <option key={s.id} value={s.id} disabled={s.status === 'COMPLETED' && s.id !== value}>{sprintLabel(s)}{s.status === 'ACTIVE' ? ' (running)' : s.status === 'COMPLETED' ? ' (done)' : ''}</option>)}
+    </select>
+  );
+}
+
+/**
+ * Sprints: two-week (or other) time-boxes the manager plans tasks into. Create them for the whole
+ * project in one click, fill them from the task dates, then start and complete them one at a time.
+ */
+/** Sprints of an approved project, shown on the Plan tab: start, finish and plan them. */
+export function ProjectSprints() {
+  const { project } = useProject();
+  const sp = useLoad(() => get(`/projects/${project.id}/sprints`).catch(() => null), [project.id]);
+  useLive((e) => e.type === 'work.changed' && e.projectId === project.id, () => sp.reload({ silent: true }), [project.id]);
+  if (!sp.data || (!sp.data.canManage && !sp.data.data.length)) return null;
+  return <PlanSprints sprints={sp.data.data} info={sp.data} canManage={sp.data.canManage}
+    onChanged={() => { sp.reload({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />;
+}
+
+function PlanSprints({ sprints, info, canManage, onChanged }) {
+  const { project } = useProject();
+  const toast = useToast();
+  const [weeks, setWeeks] = useState(2);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [closing, setClosing] = useState(null);
+  const [moveTo, setMoveTo] = useState('');
+  const base = `/projects/${project.id}/sprints`;
+  const run = async (fn, msg) => { setBusy(true); try { const r = await fn(); toast(typeof msg === 'function' ? msg(r) : msg, 'success'); onChanged(); } catch (e) { toast(e.message, 'error'); onChanged(); } finally { setBusy(false); } };
+  const today = new Date().toISOString().slice(0, 10);
+  const active = sprints.find((s) => s.status === 'ACTIVE');
+  const planned = sprints.filter((s) => s.status === 'PLANNED');
+  const lastEnd = sprints.map((s) => s.endDate).sort().at(-1);
+  const addOne = () => {
+    const d = new Date(`${(lastEnd || project.plannedStart)}T00:00:00Z`);
+    if (lastEnd) d.setUTCDate(d.getUTCDate() + 1);
+    while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+    const start = d.toISOString().slice(0, 10); d.setUTCDate(d.getUTCDate() + weeks * 7 - 3);
+    return run(() => post(base, { startDate: start, endDate: d.toISOString().slice(0, 10) }), (r) => `${r.name} added`);
+  };
+  return (
+    <section className="pb-sp-card" aria-label="Sprints">
+      <div className="pb-ms-head"><Zap size={16} className="text-primary" /><h3>Sprints</h3>
+        <span className="text-muted small">Plan the work in short time-boxes. Pick a sprint for each task in its Sprint column (plan or task list); sub-tasks move with their task.</span></div>
+      {sprints.length === 0 ? (
+        <div className="pb-sp-empty">
+          <div><b>No sprints yet.</b> Create them for the whole project ({fmtDate(project.plannedStart)} → {fmtDate(project.plannedFinish)}) and the tasks are placed in the sprint their start date falls in. You can move any task afterwards.</div>
+          {canManage && <div className="d-flex gap-2 align-items-center flex-wrap mt-2">
+            <select className="form-select form-select-sm" style={{ width: 'auto' }} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} aria-label="Sprint length">{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}-week sprints</option>)}</select>
+            <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => run(() => post(`${base}/generate`, { weeks, assign: true }), (r) => `${r.created} sprints created · ${r.assigned} tasks placed`)}><Zap size={14} /> Create sprints for the project</button>
+          </div>}
+        </div>
+      ) : (
+        <>
+          <div className="pb-sp-grid">{sprints.map((s) => {
+            const pct = s.tasks ? Math.round((s.done / s.tasks) * 100) : 0;
+            const now = s.status === 'PLANNED' && s.startDate <= today && today <= s.endDate;
+            return (
+              <div key={s.id} className={`pb-sp ${s.status.toLowerCase()} ${now ? 'now' : ''}`}>
+                <div className="d-flex align-items-center gap-2">
+                  <b className="truncate">{s.name}</b>
+                  <span className={`pill ${s.status === 'ACTIVE' ? 'pill-ok' : s.status === 'COMPLETED' ? 'pill-neutral' : now ? 'pill-warn' : 'pill-sky'}`}>{s.status === 'ACTIVE' ? 'Running' : s.status === 'COMPLETED' ? 'Done' : now ? 'Due to start' : 'Planned'}</span>
+                  {canManage && s.status !== 'COMPLETED' && <button className="btn btn-ghost btn-icon btn-sm ms-auto" title="Edit sprint" aria-label={`Edit ${s.name}`} onClick={() => setEditing({ ...s })}><Pencil size={13} /></button>}
+                </div>
+                <div className="small text-muted">{shortDate(s.startDate)} – {shortDate(s.endDate)}{s.goal ? ` · ${s.goal}` : ''}</div>
+                <div className="pb-sp-bar" title={`${s.done} of ${s.tasks} done`}><span style={{ width: `${pct}%` }} /></div>
+                <div className="small d-flex justify-content-between"><span>{s.tasks ? `${s.done}/${s.tasks} done` : 'No tasks yet'}</span>{s.hours > 0 && <span className="text-muted">{Math.round(s.hours)}h estimated</span>}</div>
+                {canManage && s.status === 'PLANNED' && !active && <button className="btn btn-sm btn-outline-primary mt-1" disabled={busy || !info.planApproved} title={info.planApproved ? '' : 'Sprints start once the plan is approved'}
+                  onClick={() => run(() => post(`${base}/${s.id}/start`), `${s.name} started`)}><Play size={13} /> Start sprint</button>}
+                {canManage && s.status === 'ACTIVE' && <button className="btn btn-sm btn-primary mt-1" disabled={busy} onClick={() => { setClosing(s); setMoveTo(planned[0]?.id || 'none'); }}><CheckCheck size={13} /> Complete sprint</button>}
+              </div>);
+          })}</div>
+          {canManage && <div className="d-flex gap-2 align-items-center flex-wrap mt-2">
+            <button className="btn btn-sm btn-light" disabled={busy} onClick={addOne}><Plus size={14} /> Add a sprint</button>
+            {info.unplanned > 0 && <button className="btn btn-sm btn-light" disabled={busy} onClick={() => run(() => post(`${base}/auto-assign`, {}), (r) => (r.assigned ? `${r.assigned} tasks placed by their dates` : 'No task fits a sprint by its dates'))}>
+              <Wand2 size={14} /> Place {info.unplanned} task{info.unplanned === 1 ? '' : 's'} without a sprint by their dates</button>}
+            {!info.planApproved && <span className="small text-muted">Sprints can start once the director approves the plan.</span>}
+          </div>}
+        </>
+      )}
+      {editing && <Modal open onClose={() => setEditing(null)} title={`Edit ${editing.name}`} footer={<>
+        {editing.status === 'PLANNED' && <ConfirmButton className="btn btn-outline-danger me-auto" title={`Delete ${editing.name}?`} message="Its tasks go back to “No sprint”." confirmLabel="Delete" onConfirm={() => run(() => del(`${base}/${editing.id}`), `${editing.name} deleted`).then(() => setEditing(null))}>Delete</ConfirmButton>}
+        <button className="btn btn-light" onClick={() => setEditing(null)}>Cancel</button>
+        <button className="btn btn-primary" disabled={!editing.name.trim() || editing.endDate < editing.startDate} onClick={() => run(() => patch(`${base}/${editing.id}`, { name: editing.name.trim(), goal: editing.goal || null, startDate: editing.startDate, endDate: editing.endDate, version: editing.version }), 'Sprint saved').then(() => setEditing(null))}>Save</button></>}>
+        <Field label="Name">{(id) => <input id={id} className="form-control" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />}</Field>
+        <Field label="Goal (optional)" hint="What this sprint should deliver">{(id) => <input id={id} className="form-control" value={editing.goal || ''} onChange={(e) => setEditing({ ...editing, goal: e.target.value })} />}</Field>
+        <div className="row"><div className="col-6"><Field label="Starts">{(id) => <input id={id} type="date" className="form-control" value={editing.startDate} onChange={(e) => setEditing({ ...editing, startDate: e.target.value })} />}</Field></div>
+          <div className="col-6"><Field label="Ends" error={editing.endDate < editing.startDate ? 'Ends before it starts' : undefined}>{(id) => <input id={id} type="date" className="form-control" value={editing.endDate} onChange={(e) => setEditing({ ...editing, endDate: e.target.value })} />}</Field></div></div>
+      </Modal>}
+      {closing && <Modal open onClose={() => setClosing(null)} title={`Complete ${closing.name}?`} footer={<><button className="btn btn-light" onClick={() => setClosing(null)}>Cancel</button>
+        <button className="btn btn-primary" onClick={() => run(() => post(`${base}/${closing.id}/complete`, { moveTo: moveTo || 'none' }), (r) => `${closing.name} completed${r.moved ? ` · ${r.moved} unfinished moved` : ''}`).then(() => setClosing(null))}>Complete sprint</button></>}>
+        <p>{closing.done} of {closing.tasks} tasks are done.{closing.tasks - closing.done > 0 ? ' Where should the unfinished ones go?' : ''}</p>
+        {closing.tasks - closing.done > 0 && <Field label="Unfinished work goes to">{(id) => <select id={id} className="form-select" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+          {planned.map((s) => <option key={s.id} value={s.id}>{sprintLabel(s)}</option>)}<option value="none">No sprint (plan it later)</option></select>}</Field>}
+      </Modal>}
+    </section>
   );
 }

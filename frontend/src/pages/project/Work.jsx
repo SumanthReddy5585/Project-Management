@@ -198,8 +198,14 @@ export function Board() {
   const [over, setOver] = useState(null);
   const [q, setQ] = useState('');
   const [who, setWho] = useState(() => new Set());
+  const [spr, setSpr] = useState(null);
   const { data, error, loading, reload, setData } = useLoad(() => get(`/projects/${project.id}/work-items`, { all: 'true', type: 'TASK,SUBTASK' }), [project.id]);
-  useLive((e) => e.type === 'work.changed' && e.projectId === project.id && !e.self, () => reload({ silent: true }), [project.id]);
+  const sp = useLoad(() => (isCustomer ? Promise.resolve({ data: [] }) : get(`/projects/${project.id}/sprints`).catch(() => ({ data: [] }))), [project.id]);
+  useLive((e) => e.type === 'work.changed' && e.projectId === project.id && !e.self, () => { reload({ silent: true }); sp.reload({ silent: true }); }, [project.id]);
+  const sprints = sp.data?.data || [];
+  // the board shows the running sprint by default
+  const sprintSel = spr ?? (sprints.find((x) => x.status === 'ACTIVE')?.id || '');
+  const curSprint = sprints.find((x) => x.id === sprintSel);
   const names = new Map(people.map((m) => [m.id, m.name]));
   const phase = new Map(project.phases.map((ph) => [ph.id, ph.name]));
   const move = async (id, status) => {
@@ -209,7 +215,9 @@ export function Board() {
     try { await patch(`/projects/${project.id}/work-items/${id}`, { status, version: it.version }); reload(); }
     catch (e) { toast(e.status === 403 ? 'You can only move tasks assigned to you' : e.message, 'error'); reload(); }
   };
-  const items = (data?.data || []).filter((i) => (!q || `${i.key} ${i.title}`.toLowerCase().includes(q.toLowerCase())) && (!who.size || who.has(i.assigneeId || 'none')));
+  const items = (data?.data || []).filter((i) => (!q || `${i.key} ${i.title}`.toLowerCase().includes(q.toLowerCase())) && (!who.size || who.has(i.assigneeId || 'none'))
+    && (!sprintSel || (sprintSel === 'none' ? !i.sprintId : i.sprintId === sprintSel)));
+  const daysLeft = curSprint ? Math.round((new Date(`${curSprint.endDate}T00:00:00Z`) - new Date(`${todayISO()}T00:00:00Z`)) / 86400000) : null;
   const cols = ['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE', ...(items.some((i) => i.status === 'BLOCKED') ? ['BLOCKED'] : [])];
   const today = todayISO();
   const assignees = people.filter((m) => ['MANAGER', 'MEMBER'].includes(m.role));
@@ -218,6 +226,7 @@ export function Board() {
     <>
       <div className="filters">
         <div className="position-relative" style={{ width: 200 }}><input className="form-control" placeholder="Search board" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search board" /></div>
+        {sprints.length > 0 && <select className="form-select" style={{ width: 'auto' }} value={sprintSel} onChange={(e) => setSpr(e.target.value)} aria-label="Sprint"><option value="">All sprints</option>{sprints.map((x) => <option key={x.id} value={x.id}>{x.name}{x.status === 'ACTIVE' ? ' (running)' : x.status === 'COMPLETED' ? ' (done)' : ''}</option>)}<option value="none">No sprint</option></select>}
         {!isCustomer && <div className="avatar-stack ms-2" role="group" aria-label="Filter by person">{assignees.slice(0, 8).map((m) => (
           <button key={m.id} type="button" className="btn p-0 border-0" style={{ borderRadius: '50%', marginLeft: -4, boxShadow: who.has(m.id) ? '0 0 0 2px var(--brand)' : 'none', zIndex: who.has(m.id) ? 2 : 1 }}
             aria-pressed={who.has(m.id)} title={m.name} aria-label={`Show ${m.name}'s tasks`} onClick={() => toggleWho(m.id)}><Avatar name={m.name} /></button>))}</div>}
@@ -225,6 +234,12 @@ export function Board() {
         {(who.size > 0 || q) && <button className="btn btn-sm btn-ghost" onClick={() => { setWho(new Set()); setQ(''); }}>Clear filters</button>}
         <span className="small text-muted ms-auto">Drag cards between columns to change their status.</span>
       </div>
+      {curSprint && <div className={`sprint-strip ${curSprint.status.toLowerCase()}`}>
+        <b>{curSprint.name}</b><span>{fmtShort(curSprint.startDate)} – {fmtShort(curSprint.endDate)}</span>
+        {curSprint.goal && <span className="text-muted">· {curSprint.goal}</span>}
+        <span className="ms-auto">{curSprint.status === 'COMPLETED' ? 'Completed' : curSprint.status === 'PLANNED' ? 'Not started' : daysLeft >= 0 ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : `${-daysLeft} days over`}</span>
+        <span className="sp-meter"><span style={{ width: `${curSprint.tasks ? (curSprint.done / curSprint.tasks) * 100 : 0}%` }} /></span><span className="small">{curSprint.done}/{curSprint.tasks} done</span>
+      </div>}
       <ErrorBox error={error} />
       {loading && !data ? <Loading /> : (
         <div className="board">{cols.map((s) => {
@@ -256,6 +271,8 @@ export function Board() {
     </>
   );
 }
+
+const fmtShort = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Backlog: every task grouped by stage (quick add, bulk edit, sub-tasks). */
 /** Clients get the simple task list; the team's "Tasks" tab opens on the List view (the old backlog is gone). */

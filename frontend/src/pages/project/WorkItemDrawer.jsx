@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Link2, Trash2, Plus, Lock, Globe, AlertTriangle, Pencil, ListChecks } from 'lucide-react';
-import { get, patch, post, del } from '../../api/client.js';
+import { get, patch, post, put, del } from '../../api/client.js';
+import { emitLocal } from '../../lib/live.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
 import { fmtDate, fmtHours, labelize } from '../../lib/format.js';
@@ -45,6 +46,7 @@ export function WorkItemDrawer({ itemId, onClose }) {
   const [titleDraft, setTitleDraft] = useState(null);
   const [show, setShow] = useState({});
   const all = useLoad(() => (itemId && !isCustomer ? get(`/projects/${project.id}/work-items`, { all: 'true' }) : Promise.resolve(null)), [itemId]);
+  const sprintList = useLoad(() => (itemId && !isCustomer ? get(`/projects/${project.id}/sprints`).catch(() => null) : Promise.resolve(null)), [itemId]);
   useEffect(() => { setTitleDraft(null); setSub(''); setShow({}); }, [itemId]);
   const dates = useDateChange({ project, onChanged: (item) => { if (item) setData((d) => ({ ...d, ...item })); reload(); reloadProject(); } });
   if (!itemId) return null;
@@ -145,6 +147,10 @@ export function WorkItemDrawer({ itemId, onClose }) {
                 ? <Select aria-label="Priority" value={it.priority} onChange={(v) => v && save({ priority: v })} options={['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((v) => ({ value: v, label: priorityLabel(v) }))} />
                 : priorityLabel(it.priority)}</dd></>}
               <dt>Stage</dt><dd>{it.phase?.name || '—'}</dd>
+              {!isCustomer && ['TASK', 'SUBTASK'].includes(it.type) && sprintList.data?.data?.length > 0 && <><dt>Sprint</dt><dd>{sprintList.data.canManage && canEdit
+                ? <Select aria-label="Sprint" value={it.sprintId || ''} placeholder="No sprint" onChange={async (v) => { try { await put(`/projects/${project.id}/sprints/assign`, { itemIds: [it.id], sprintId: v || null }); toast('Sprint updated', 'success'); reload(); emitLocal({ type: 'work.changed', projectId: project.id, self: false }); } catch (e) { toast(e.message, 'error'); } }}
+                  options={sprintList.data.data.map((x) => ({ value: x.id, label: `${x.name}${x.status === 'ACTIVE' ? ' (running)' : x.status === 'COMPLETED' ? ' (done)' : ''}`, disabled: x.status === 'COMPLETED' && x.id !== it.sprintId }))} />
+                : sprintList.data.data.find((x) => x.id === it.sprintId)?.name || '—'}</dd></>}
               {it.type !== 'MILESTONE' && <><dt>Start date</dt><dd><InlineField label="start date" type="date" canEdit={manager && canEdit} value={it.plannedStart} display={it.plannedStart ? fmtDate(it.plannedStart) : undefined} onSave={(v) => dates.change(it, { plannedStart: v || null })} /></dd></>}
               <dt>{it.type === 'MILESTONE' ? 'Date' : 'Due date'}</dt><dd><InlineField label="due date" type="date" canEdit={manager && canEdit} value={it.plannedFinish} min={it.plannedStart || undefined} display={it.plannedFinish ? <DueChip date={it.plannedFinish} done={done} /> : undefined}
                 onSave={(v) => dates.change(it, { plannedFinish: v || null })} /></dd>

@@ -1,6 +1,6 @@
 # O2 Support Hub - Database structure
 
-PostgreSQL schema `public` · 45 tables · 17 enum types · 62 foreign keys · 56 indexes · 7 migrations · generated 2026-11-23
+PostgreSQL schema `public` · 46 tables · 18 enum types · 64 foreign keys · 60 indexes · 8 migrations · generated 2026-12-03
 
 All primary keys are UUIDs. Timestamps are `timestamptz` (UTC); plain dates are `date`. Every business table is scoped to an organisation, directly or through its project. The original (approved) plan is protected by the trigger `o2_protect_original_baseline` on `Baseline` and `BaselineItem`. Columns ending in `Id` without an arrow (for example `assigneeId`, `createdById`) point to a row in another table — usually `User` — and are checked by the application rather than by a database foreign key. The authoritative model definition is `prisma/schema.prisma`; the SQL history is in `prisma/migrations/`.
 
@@ -12,6 +12,7 @@ All primary keys are UUIDs. Timestamps are `timestamptz` (UTC); plain dates are 
 - **Collaboration and governance**: [Comment](#comment), [Discussion](#discussion), [StatusUpdate](#statusupdate), [Deliverable](#deliverable), [DeliverableVersion](#deliverableversion), [Approval](#approval), [Risk](#risk), [Issue](#issue), [Decision](#decision), [ChangeRequest](#changerequest)
 - **Support desk**: [Ticket](#ticket), [TicketCategory](#ticketcategory), [TicketLink](#ticketlink), [SlaPolicy](#slapolicy), [CannedResponse](#cannedresponse), [KnowledgeArticle](#knowledgearticle)
 - **Files and system**: [FileObject](#fileobject), [FileBlob](#fileblob), [_prisma_migrations](#prismamigrations)
+- **Other**: [Sprint](#sprint)
 - [Relationship diagram](#relationship-diagram) · [Enum types](#enum-types) · [Triggers](#triggers) · [Migrations](#migrations)
 
 ## Relationship diagram
@@ -61,6 +62,7 @@ erDiagram
   Organization ||--o{ Session : "organizationId"
   User ||--o{ Session : "userId"
   Organization ||--o{ SlaPolicy : "organizationId"
+  Project ||--o{ Sprint : "projectId"
   Project ||--o{ StatusUpdate : "projectId"
   Organization ||--o{ Team : "organizationId"
   Team ||--o{ TeamMember : "teamId"
@@ -79,6 +81,7 @@ erDiagram
   Organization ||--o{ Timesheet : "organizationId"
   Phase ||--o{ WorkItem : "phaseId"
   Project ||--o{ WorkItem : "projectId"
+  Sprint ||--o{ WorkItem : "sprintId"
   WorkItem ||--o{ WorkItemCollaborator : "workItemId"
   Organization ||--o{ WorkingCalendar : "organizationId"
 ```
@@ -98,6 +101,7 @@ erDiagram
 | `ProjectRole` | MANAGER, MEMBER, VIEWER, CUSTOMER, DIRECTOR |
 | `ProjectStatus` | DRAFT, ACTIVE, ON_HOLD, COMPLETED, CANCELLED, ARCHIVED |
 | `RegisterStatus` | OPEN, IN_PROGRESS, CLOSED |
+| `SprintStatus` | PLANNED, ACTIVE, COMPLETED |
 | `TicketStatus` | NEW, OPEN, IN_PROGRESS, WAITING_ON_CUSTOMER, RESOLVED, CLOSED |
 | `TicketType` | BUG, SERVICE_REQUEST, QUESTION, CHANGE_REQUEST |
 | `TimesheetStatus` | DRAFT, SUBMITTED, APPROVED, REJECTED |
@@ -123,6 +127,7 @@ Applied automatically, in order, by `scripts/db-migrate.js` on every start (alre
 1. `20261119000000_auto_schedule`
 1. `20261120000000_project_director`
 1. `20261123000000_designations_project_delete`
+1. `20261203000000_sprints`
 
 ## Organisation, users and security
 
@@ -459,8 +464,9 @@ Modules, tasks, subtasks and milestones: hierarchy, assignee, status, priority, 
 | `createdAt` | timestamptz | no | `CURRENT_TIMESTAMP` |  |
 | `updatedAt` | timestamptz | no |  |  |
 | `startConstraint` | date | yes |  |  |
+| `sprintId` | uuid | yes |  | → `Sprint.id` (on delete set null) |
 
-Indexes: ("assigneeId"); unique ("projectId", number); ("projectId", "parentId"); ("projectId", "phaseId")
+Indexes: ("assigneeId"); unique ("projectId", number); ("projectId", "parentId"); ("projectId", "phaseId"); ("sprintId")
 
 ### WorkItemCollaborator
 
@@ -946,3 +952,24 @@ Migration history (which schema versions are applied).
 | `rolled_back_at` | timestamptz | yes |  |  |
 | `started_at` | timestamptz | no | `now()` |  |
 | `applied_steps_count` | integer | no | `0` |  |
+
+## Other
+
+### Sprint
+
+| Column | Type | Null | Default | Key / reference |
+|---|---|---|---|---|
+| `id` | uuid | no |  | **PK** |
+| `projectId` | uuid | no |  | → `Project.id` (on delete cascade) |
+| `number` | integer | no |  |  |
+| `name` | text | no |  |  |
+| `goal` | text | yes |  |  |
+| `startDate` | date | no |  |  |
+| `endDate` | date | no |  |  |
+| `status` | SprintStatus | no | `'PLANNED'::"SprintStatus"` |  |
+| `startedAt` | timestamptz | yes |  |  |
+| `completedAt` | timestamptz | yes |  |  |
+| `createdAt` | timestamptz | no | `CURRENT_TIMESTAMP` |  |
+| `version` | integer | no | `1` |  |
+
+Indexes: unique ("projectId") WHERE (status = 'ACTIVE'::"SprintStatus"); unique ("projectId", number); ("projectId", "startDate")

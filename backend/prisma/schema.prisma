@@ -82,6 +82,12 @@ enum Visibility {
   PUBLIC
 }
 
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
 enum TimesheetStatus {
   DRAFT
   SUBMITTED
@@ -401,6 +407,7 @@ model Project {
   template        ProjectTemplate? @relation(fields: [templateId], references: [id])
   members         ProjectMember[]
   phases          Phase[]
+  sprints         Sprint[]
   workItems       WorkItem[]
   dependencies    Dependency[]
   deliverables    Deliverable[]
@@ -458,6 +465,8 @@ model WorkItem {
   projectId          String       @db.Uuid
   phaseId            String?      @db.Uuid
   parentId           String?      @db.Uuid
+  /// The sprint the work is planned in (optional).
+  sprintId           String?      @db.Uuid
   type               WorkItemType
   number             Int
   title              String
@@ -486,6 +495,7 @@ model WorkItem {
   project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
   phase         Phase?               @relation(fields: [phaseId], references: [id], onDelete: SetNull)
   parent        WorkItem?            @relation("WorkTree", fields: [parentId], references: [id], onDelete: Cascade)
+  sprint        Sprint?              @relation(fields: [sprintId], references: [id], onDelete: SetNull)
   children      WorkItem[]           @relation("WorkTree")
   collaborators WorkItemCollaborator[]
   checklist     ChecklistItem[]
@@ -497,6 +507,7 @@ model WorkItem {
   @@unique([projectId, number])
   @@index([projectId, phaseId])
   @@index([projectId, parentId])
+  @@index([sprintId])
   @@index([assigneeId])
 }
 
@@ -723,6 +734,30 @@ model AuditEvent {
   @@index([organizationId, createdAt])
   @@index([entityType, entityId])
   @@index([projectId, createdAt])
+}
+
+// ---------- Sprints ----------
+
+/// A time-box (usually two weeks) that tasks and sub-tasks are planned into.
+model Sprint {
+  id          String       @id @default(uuid()) @db.Uuid
+  projectId   String       @db.Uuid
+  number      Int
+  name        String
+  goal        String?
+  startDate   DateTime     @db.Date
+  endDate     DateTime     @db.Date
+  status      SprintStatus @default(PLANNED)
+  startedAt   DateTime?    @db.Timestamptz(3)
+  completedAt DateTime?    @db.Timestamptz(3)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  version     Int          @default(1)
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workItems WorkItem[]
+
+  @@unique([projectId, number])
+  @@index([projectId, startDate])
 }
 
 // ---------- Time ----------

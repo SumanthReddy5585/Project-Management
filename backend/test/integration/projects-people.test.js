@@ -494,3 +494,88 @@ describe('until the plan is approved, and deleting a project', () => {
     expect(await prisma.baseline.count({ where: { projectId: orion.id } })).toBe(0);
   });
 });
+
+describe('sprints and the weekly timesheet grid', () => {
+  let S; let t1; let t2; let sub;
+  it('creates sprints for the whole project, fills them from task dates, and lets the manager move tasks between sprints', async () => {
+    const me = await pm.get('/api/auth/me');
+    S = await pm.post('/api/projects', { name: 'Sprinty', code: 'SPR', managerId: me.user.id, plannedStart: plus(0), plannedFinish: plus(40), team: [{ userId: dev.userId, role: 'MEMBER' }] });
+    const url = `/api/projects/${S.id}/plan-items`;
+    t1 = (await pm.post(url, { title: 'Design', durationDays: 3, assigneeId: dev.userId, estimateHours: 12 })).item;
+    t2 = (await pm.post(url, { title: 'Build', durationDays: 10, after: [t1.id], assigneeId: dev.userId })).item;
+    sub = (await pm.post(url, { type: 'SUBTASK', parentId: t2.id, title: 'API', durationDays: 2 })).item;
+    await expectStatus(dev.post(`/api/projects/${S.id}/sprints/generate`, { weeks: 2 }), 403);
+    const g = await pm.post(`/api/projects/${S.id}/sprints/generate`, { weeks: 2 });
+    expect(g.created).toBeGreaterThanOrEqual(3);
+    expect(g.data[0]).toMatchObject({ name: 'Sprint 1', status: 'PLANNED' });
+    expect(new Date(`${g.data[0].startDate}T00:00:00Z`).getUTCDay()).toBe(1); // sprints start on Mondays
+    expect(g.data[0].startDate <= plus(0)).toBe(true);
+    expect(g.assigned).toBe(3); // every task and sub-task landed in the sprint of its start date
+    let rows = (await pm.get(url)).rows;
+    const sprintOf = (id) => rows.find((r) => r.id === id).sprintId;
+    expect(sprintOf(t1.id)).toBe(g.data[0].id);
+    expect(sprintOf(sub.id)).toBe(sprintOf(t2.id)); // a sub-task starts with its task
+    // moving a task moves its sub-tasks that were in the same sprint
+    await pm.put(`/api/projects/${S.id}/sprints/assign`, { itemIds: [t2.id], sprintId: g.data[2].id });
+    rows = (await pm.get(url)).rows;
+    expect(sprintOf(t2.id)).toBe(g.data[2].id);
+    expect(sprintOf(sub.id)).toBe(g.data[2].id);
+    await pm.put(`/api/projects/${S.id}/sprints/assign`, { itemIds: [sub.id], sprintId: null });
+    rows = (await pm.get(url)).rows;
+    expect(sprintOf(sub.id)).toBeNull();
+    // the task list filters by sprint
+    const inS1 = await pm.get(`/api/projects/${S.id}/work-items?all=true&sprintId=${g.data[0].id}`);
+    expect(inS1.data.map((i) => i.title)).toEqual(['Design']);
+    const list = await pm.get(`/api/projects/${S.id}/sprints`);
+    expect(list.data[0]).toMatchObject({ tasks: 1, done: 0, hours: 12 });
+    expect(list.unplanned).toBe(1);
+  });
+  it('starts a sprint only on an approved plan, one at a time, and completes it moving unfinished work on', async () => {
+    const list = (await pm.get(`/api/projects/${S.id}/sprints`)).data;
+    await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`), 400); // plan not approved
+    await approve(S.id);
+    await prisma.project.update({ where: { id: S.id }, data: { status: 'ACTIVE' } });
+    await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`);
+    await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[1].id}/start`), 400); // one at a time
+    await expectStatus(pm.del(`/api/projects/${S.id}/sprints/${list[0].id}`), 400); // running sprints are not deleted
+    const c = await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/complete`, { moveTo: list[1].id });
+    expect(c.moved).toBe(1);
+    expect(c.data[0].status).toBe('COMPLETED');
+    expect(c.data[1].tasks).toBe(1);
+    await pm.del(`/api/projects/${S.id}/sprints/${list[3]?.id ?? list[2].id}`);
+  });
+  it('sets hours cell by cell in the weekly grid, merges duplicates and locks after submit', async () => {
+    const wk = await dev.get(`/api/time/week?weekStart=${plus(0)}`);
+    expect(wk.capacityHours).toBe(40);
+    const design = wk.workItems.find((w) => w.id === t1.id);
+    expect(design).toMatchObject({ title: 'Design', estimateHours: 12, loggedHours: 0, thisWeek: true });
+    const cell = (h, extra = {}) => dev.put('/api/time/cell', { projectId: S.id, workItemId: t1.id, date: today, hours: h, ...extra });
+    await cell(2);
+    await cell(3.5, { note: 'wireframes' });
+    let mine = (await dev.get(`/api/time/week?weekStart=${plus(0)}`)).entries.filter((e) => e.workItemId === t1.id);
+    expect(mine).toEqual([expect.objectContaining({ hours: 3.5, note: 'wireframes', date: today })]);
+    await expectStatus(cell(1.1), 422); // quarter hours only
+    await expectStatus(dev.put('/api/time/cell', { projectId: S.id, workItemId: t1.id, date: plus(3), hours: 2 }), 400); // not in the future
+    await cell(0);
+    mine = (await dev.get(`/api/time/week?weekStart=${plus(0)}`)).entries.filter((e) => e.workItemId === t1.id);
+    expect(mine).toEqual([]);
+    await cell(4);
+    const sheet = (await dev.get(`/api/time/week?weekStart=${plus(0)}`)).timesheet;
+    await dev.post(`/api/time/timesheets/${sheet.id}/submit`, { version: sheet.version });
+    await expectStatus(cell(5), 409); // locked once submitted
+    const ap = await pm.get('/api/time/approvals');
+    const row = ap.data.find((x) => x.id === sheet.id);
+    expect(row.tasks).toEqual(expect.arrayContaining([expect.objectContaining({ id: t1.id, title: 'Design' })]));
+    expect(row.days).toHaveLength(7);
+  });
+  it('gives a project already under way sprints from this week on, carrying unfinished earlier work into the first one', async () => {
+    const me = await pm.get('/api/auth/me');
+    const P = await pm.post('/api/projects', { name: 'Running late', code: 'RUN', managerId: me.user.id, plannedStart: plus(-21), plannedFinish: plus(30), team: [{ userId: dev.userId, role: 'MEMBER' }] });
+    const old = (await pm.post(`/api/projects/${P.id}/plan-items`, { title: 'Old work', durationDays: 3, assigneeId: dev.userId })).item;
+    const g = await pm.post(`/api/projects/${P.id}/sprints/generate`, { weeks: 2 });
+    expect(g.data[0].startDate <= plus(0)).toBe(true);
+    expect(g.data[0].startDate > plus(-7)).toBe(true); // no sprints in the past
+    const rows = (await pm.get(`/api/projects/${P.id}/plan-items`)).rows;
+    expect(rows.find((r) => r.id === old.id).sprintId).toBe(g.data[0].id);
+  });
+});

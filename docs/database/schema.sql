@@ -1,4 +1,4 @@
--- O2 Support Hub — PostgreSQL schema (7 migrations, generated 2026-11-23)
+-- O2 Support Hub — PostgreSQL schema (8 migrations, generated 2026-12-03)
 -- Load into an EMPTY database owned by the app login, e.g.:  psql -U o2app -h localhost -d o2_support_hub -v ON_ERROR_STOP=1 -f schema.sql
 
 --
@@ -147,6 +147,17 @@ CREATE TYPE public."RegisterStatus" AS ENUM (
     'OPEN',
     'IN_PROGRESS',
     'CLOSED'
+);
+
+
+--
+-- Name: SprintStatus; Type: TYPE; Schema: public; Owner: -
+--
+
+CREATE TYPE public."SprintStatus" AS ENUM (
+    'PLANNED',
+    'ACTIVE',
+    'COMPLETED'
 );
 
 
@@ -794,6 +805,27 @@ CREATE TABLE public."SlaPolicy" (
 
 
 --
+-- Name: Sprint; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."Sprint" (
+    id uuid NOT NULL,
+    "projectId" uuid NOT NULL,
+    number integer NOT NULL,
+    name text NOT NULL,
+    goal text,
+    "startDate" date NOT NULL,
+    "endDate" date NOT NULL,
+    status public."SprintStatus" DEFAULT 'PLANNED'::public."SprintStatus" NOT NULL,
+    "startedAt" timestamp(3) with time zone,
+    "completedAt" timestamp(3) with time zone,
+    "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT "Sprint_dates_check" CHECK (("endDate" >= "startDate"))
+);
+
+
+--
 -- Name: StatusUpdate; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -997,7 +1029,8 @@ CREATE TABLE public."WorkItem" (
     "createdById" uuid,
     "createdAt" timestamp(3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     "updatedAt" timestamp(3) with time zone NOT NULL,
-    "startConstraint" date
+    "startConstraint" date,
+    "sprintId" uuid
 );
 
 
@@ -1290,6 +1323,14 @@ ALTER TABLE ONLY public."Session"
 
 ALTER TABLE ONLY public."SlaPolicy"
     ADD CONSTRAINT "SlaPolicy_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: Sprint Sprint_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Sprint"
+    ADD CONSTRAINT "Sprint_pkey" PRIMARY KEY (id);
 
 
 --
@@ -1664,6 +1705,27 @@ CREATE UNIQUE INDEX "SlaPolicy_organizationId_priority_key" ON public."SlaPolicy
 
 
 --
+-- Name: Sprint_one_active_per_project; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "Sprint_one_active_per_project" ON public."Sprint" USING btree ("projectId") WHERE (status = 'ACTIVE'::public."SprintStatus");
+
+
+--
+-- Name: Sprint_projectId_number_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX "Sprint_projectId_number_key" ON public."Sprint" USING btree ("projectId", number);
+
+
+--
+-- Name: Sprint_projectId_startDate_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "Sprint_projectId_startDate_idx" ON public."Sprint" USING btree ("projectId", "startDate");
+
+
+--
 -- Name: StatusUpdate_projectId_createdAt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1787,6 +1849,13 @@ CREATE INDEX "WorkItem_projectId_parentId_idx" ON public."WorkItem" USING btree 
 --
 
 CREATE INDEX "WorkItem_projectId_phaseId_idx" ON public."WorkItem" USING btree ("projectId", "phaseId");
+
+
+--
+-- Name: WorkItem_sprintId_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX "WorkItem_sprintId_idx" ON public."WorkItem" USING btree ("sprintId");
 
 
 --
@@ -2139,6 +2208,14 @@ ALTER TABLE ONLY public."SlaPolicy"
 
 
 --
+-- Name: Sprint Sprint_projectId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Sprint"
+    ADD CONSTRAINT "Sprint_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES public."Project"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: StatusUpdate StatusUpdate_projectId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2299,6 +2376,14 @@ ALTER TABLE ONLY public."WorkItem"
 
 
 --
+-- Name: WorkItem WorkItem_sprintId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."WorkItem"
+    ADD CONSTRAINT "WorkItem_sprintId_fkey" FOREIGN KEY ("sprintId") REFERENCES public."Sprint"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: WorkingCalendar WorkingCalendar_organizationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2311,12 +2396,3 @@ ALTER TABLE ONLY public."WorkingCalendar"
 --
 
 
-
--- Migration history (so the app's migrator sees the schema as up to date)
-INSERT INTO public._prisma_migrations VALUES ('23775cea-0db2-473c-9822-b6afcdd27319', 'a6cb7fbd831a9dd8cdf604b47850d61477cb7c4f41f9e8a997aa286737f555f1', '2026-11-23 11:01:05.894231+00', '20261117000000_init', NULL, NULL, '2026-11-23 11:01:05.894231+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('c329e361-32ad-425c-a03c-41f68c8a8382', '1ef3fbe0ad25e81e8e3dd4ff31be2426a2df16cbd5fb93fbb84e037379e7f276', '2026-11-23 11:01:06.04852+00', '20261118000000_support_desk', NULL, NULL, '2026-11-23 11:01:06.04852+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('310917ec-deee-4daf-9214-93d80c28a900', '7258804def3894affb9df192feaac9dd41c26fe3c2797411fff03cc301c97f97', '2026-11-23 11:01:06.063193+00', '20261118100000_user_profile', NULL, NULL, '2026-11-23 11:01:06.063193+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('44d6669a-06fc-499d-a9fd-56fdf8a5b3b1', '9b20e8ddc00595c70dd40b86b4bf0a21135e0c5fbdffc60d79d4651ed8a9dd93', '2026-11-23 11:01:06.065136+00', '20261118200000_original_plan', NULL, NULL, '2026-11-23 11:01:06.065136+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('78c41d90-e32e-4a40-99bf-aa42250c113c', 'd458a830f5a166e095cde12990ef4257afb132214c584194453174c004117e6f', '2026-11-23 11:01:06.074599+00', '20261119000000_auto_schedule', NULL, NULL, '2026-11-23 11:01:06.074599+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('e2fde1e9-50e9-43da-962f-4369c530ecb5', '5074f2b8dd6fce0477fafc7231680364355a2deb1c716ab4d89463e59215e17e', '2026-11-23 11:01:06.077793+00', '20261120000000_project_director', NULL, NULL, '2026-11-23 11:01:06.077793+00', 1);
-INSERT INTO public._prisma_migrations VALUES ('88a88563-6ad8-4401-9ccd-1e7ec9555203', 'ef4969acb4532821dacdbff62bb6dd66f129a657ce0b451a3887438aa46e52b1', '2026-11-23 11:01:06.080478+00', '20261123000000_designations_project_delete', NULL, NULL, '2026-11-23 11:01:06.080478+00', 1);

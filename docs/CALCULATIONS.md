@@ -54,6 +54,18 @@ A baseline snapshots every item's planned start, finish and estimate. Item varia
 
 Entries roll into an ISO-week timesheet (DRAFT → SUBMITTED → APPROVED/REJECTED). SUBMITTED and APPROVED weeks are locked against edits. Approval uses a guarded update (`status = SUBMITTED AND version = ?`), so double clicks or two reviewers cannot both succeed. Daily totals are capped at 24 h, entries use quarter hours, and future dates are refused.
 
+The **weekly grid** (Time → My week) has one row per task and one column per day. A cell holds the total for that task and day: `PUT /time/cell` sets it (0 clears it; several entries in one cell are merged into one, notes joined). Typed values accept `2`, `1.5`, `1,5`, `1:30`, `90m` and `1h30`, rounded to the quarter hour. The week total is shown against the person's weekly capacity (`User.weeklyCapacityHours`, default 40). Rows offered in one click: tasks assigned to you whose planned dates overlap the week and are not done (`thisWeek`), and last week's task rows. "x of y h used" per task is your logged hours on that task over all weeks against its estimate. Time can be logged only on projects you are a member of whose plan is approved.
+
+## Sprints (`routes/sprints.js`)
+
+Sprints are time-boxes inside a project (`Sprint`: number, name, goal, start/end date, PLANNED → ACTIVE → COMPLETED). Each task or sub-task has at most one sprint (`WorkItem.sprintId`).
+
+- **Create for the whole project** (`POST /sprints/generate`, 1–6 weeks): back-to-back sprints, Monday to Friday, from the project start (or from this week if the project is already under way) to the later of the planned project end and the latest task finish; at most 60. Then tasks are placed automatically.
+- **Automatic placement** (`POST /sprints/auto-assign`): each unfinished task without a sprint goes to the sprint containing its planned start (the weekend after a sprint still counts). Unfinished tasks that start before the first sprint go into the first sprint. Done and cancelled tasks are left alone.
+- **Moving a task** (`PUT /sprints/assign`) also moves its sub-tasks that were in the same sprint. Completed sprints cannot receive work.
+- **Start** needs an approved plan and no other running sprint (one running sprint per project, enforced by a partial unique index). **Complete** moves unfinished work to a planned sprint of your choice or out of sprints.
+- Sprint card figures: tasks, done, and estimated hours of the tasks in the sprint.
+
 ## Budget consumption
 
 `consumed = billable hours × project hourly rate`, shown only to admins and project managers and only when a budget is set. Without a rate it shows "—" rather than a guess.
