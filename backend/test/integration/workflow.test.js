@@ -432,4 +432,34 @@ describe('budget is confidential and spent = hourly rate × hours logged', () =>
     const rep = await dir.get(`/api/projects/${project.id}/reports/period?from=${plus(-10)}&to=${plus(0)}&kind=project`);
     expect(rep.budget.spent).toBeCloseTo(b.spent, 2);
   });
+
+  it('sprint reports carry the budget for the director only; employees get no reports at all', async () => {
+    const sp = await prisma.sprint.create({ data: { projectId: project.id, number: 90, name: 'Budget sprint', startDate: new Date(`${plus(-10)}T00:00:00Z`), endDate: new Date(`${plus(3)}T00:00:00Z`) } });
+    const url = `/api/projects/${project.id}/reports/sprint/${sp.id}`;
+    const forDir = await dir.get(url);
+    expect(forDir.budget).toMatchObject({ rate: 80, amount: 20000 });
+    expect(forDir.budget.spent).toBeCloseTo(forDir.budget.hours * 80, 2);
+    expect(forDir.budget.period.spent).toBeCloseTo(forDir.budget.period.hours * 80, 2);
+    expect((await admin.get(url)).budget.amount).toBe(20000);
+    const forMgr = await mgr.get(url);
+    expect(forMgr.budget).toBeUndefined(); expect(forMgr.totals.cost).toBeUndefined(); expect(forMgr.totals.rate).toBeUndefined();
+    // employees: no project, sprint, weekly or monthly reports, no planner
+    await expectStatus(dev.get(url), 403);
+    await expectStatus(dev.get(`/api/projects/${project.id}/reports/period?from=${plus(-6)}&to=${plus(0)}&kind=week`), 403);
+    await expectStatus(dev.get(`/api/projects/${project.id}/reports/options`), 403);
+    await expectStatus(dev.get('/api/workload/weeks'), 403);
+    await prisma.sprint.delete({ where: { id: sp.id } });
+  });
+
+  it('each person gets their own dashboard: portfolio, project manager or team member', async () => {
+    expect((await admin.get('/api/dashboard')).scope).toBe('portfolio');
+    expect((await dir.get('/api/dashboard')).scope).toBe('portfolio');
+    expect((await dir.get('/api/auth/me')).projectDirector).toBe(true);
+    const m = await mgr.get('/api/dashboard');
+    expect(m.scope).toBe('manager');
+    const managed = (await prisma.projectMember.findMany({ where: { userId: mgr.userId ?? (await prisma.user.findUnique({ where: { email: 'mgr@alpha.test' } })).id, role: { in: ['MANAGER', 'DIRECTOR'] } } })).map((x) => x.projectId);
+    expect(m.portfolio.every((p) => managed.includes(p.id))).toBe(true);
+    const e = await dev.get('/api/dashboard');
+    expect(e.scope).toBe('employee'); expect(e.portfolio).toBeUndefined();
+  });
 });

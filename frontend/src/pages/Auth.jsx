@@ -9,7 +9,7 @@ function Shell({ children }) {
   return (
     <div className="j-auth">
       <div className="j-auth-card">
-        <div className="j-auth-brand"><BrandLogo /></div>
+        <div className="j-auth-brand"><BrandLogo full /></div>
         {children}
       </div>
       <div className="j-auth-foot">Projects, timelines and customer support in one place · Invitation-only workspace · © {new Date().getFullYear()}</div>

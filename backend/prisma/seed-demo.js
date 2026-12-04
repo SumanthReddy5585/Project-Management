@@ -14,6 +14,9 @@ const UPGRADE = process.argv.includes('--upgrade');
 const REGISTERS = process.argv.includes('--registers');
 const PLANS = process.argv.includes('--plans');
 const SCENARIOS = process.argv.includes('--scenarios');
+// Budgets are confidential: only an administrator or the project's director may set them through the API,
+// and the demo projects are created by their project managers, so the seed writes them directly.
+const setBudget = (id, amount, rate, currency = 'USD') => prisma.project.update({ where: { id }, data: { budgetAmount: amount, budgetCurrency: currency, billingEnabled: true, hourlyRate: rate } });
 const DIRECTORS = process.argv.includes('--directors');
 if ((await prisma.organization.count()) && !process.argv.includes('--force') && !UPGRADE && !REGISTERS && !PLANS && !SCENARIOS && !DIRECTORS) { console.error('Database already has organizations. Re-run with --force to add demo orgs anyway.'); process.exit(1); }
 
@@ -96,6 +99,7 @@ export async function seedDemo(base) {
     plannedStart: start.toISOString().slice(0, 10), plannedFinish: finish.toISOString().slice(0, 10), priority: 'HIGH', status: 'ACTIVE',
     budgetAmount: 120000, budgetCurrency: 'USD', billingEnabled: true, hourlyRate: 85, customerVisible: true,
   });
+  await setBudget(project.id, 120000, 85);
   const detail = await mgr.get(`/api/projects/${project.id}`);
   const phase = (n) => detail.phases.find((p) => p.name.startsWith(n)).id;
   const d = (off) => { const x = new Date(start); x.setUTCDate(x.getUTCDate() + off); while ([0, 6].includes(x.getUTCDay())) x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
@@ -365,6 +369,7 @@ async function seedScenarios(base) {
       ...(company && { customerCompanyId: company.id, customerContactIds: contacts, customerVisible: Boolean(sc.visible) }),
       ...(sc.budget && { budgetAmount: sc.budget, budgetCurrency: 'USD', billingEnabled: true, hourlyRate: sc.rate }),
       team: sc.team.map((u) => ({ userId: ids[u], role: 'MEMBER', allocationPct: 50 })) });
+    if (sc.budget) await setBudget(p.id, sc.budget, sc.rate);
     const phases = await prisma.phase.findMany({ where: { projectId: p.id }, orderBy: { sortOrder: 'asc' } });
     // Work items: current (working-plan) values; original values kept for the baseline.
     let seq = 0; const made = []; const orig = [];
@@ -461,6 +466,7 @@ async function seedMoreProjects(base, { mgr, ids, fabrikam }) {
   const day = (off) => { const x = new Date(); x.setUTCDate(x.getUTCDate() + off); while ([0, 6].includes(x.getUTCDay())) x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
   const make = async (client, body, tasks, health) => {
     const p = await client.post('/api/projects', body);
+    if (body.budgetAmount) await setBudget(p.id, body.budgetAmount, body.hourlyRate, body.budgetCurrency);
     await historyOpen(p.id);
     const det = await client.get(`/api/projects/${p.id}`);
     for (const [title, phaseIdx, who, s, f, est, status] of tasks) {

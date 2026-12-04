@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
-import { Inbox, BookOpen, FolderKanban, CheckSquare, Clock, Users, Settings, Bell, Search, LogOut, BarChart3, Plus, LifeBuoy, FilePlus2, Timer, Home, CheckCircle2, CalendarRange, PanelLeft, HelpCircle, UserRound, ChevronDown,  LayoutDashboard, UserCheck } from 'lucide-react';
+import { Inbox, BookOpen, FolderKanban, CheckSquare, Clock, Users, Settings, Bell, Search, LogOut, BarChart3, Plus, LifeBuoy, FilePlus2, Timer, Home, CheckCircle2, CalendarRange, PanelLeft, Pin, PinOff, HelpCircle, UserRound, ChevronDown,  LayoutDashboard, UserCheck } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { get, post } from '../api/client.js';
 import { useDebounced } from '../lib/hooks.js';
@@ -9,8 +9,9 @@ import { connectLive, disconnectLive, useLive, useLiveStatus } from '../lib/live
 import { Avatar, StatusBadge, ProjectDot,  useToast } from './ui.jsx';
 
 export const APP_NAME = 'O2 Support Hub';
-export const BrandMark = () => <img src="/logo-mark.png" className="brand-mark-img" alt="" aria-hidden="true" />;
-export const BrandLogo = ({ className = '' }) => <img src="/logo.png" className={`brand-logo ${className}`} alt={APP_NAME} />;
+export const BrandMark = () => <img src="/logo-mark.webp" className="brand-mark-img" alt="" aria-hidden="true" />;
+/** The O2 PMS logo: `full` adds the "Plan · Track · Achieve" line (sign-in page); the compact one sits in the menu. */
+export const BrandLogo = ({ className = '', full = false }) => <img src={full ? '/logo-full.webp' : '/logo.webp'} className={`brand-logo ${full ? 'full' : ''} ${className}`} alt={`${APP_NAME} — O2 PMS, Project Management System`} />;
 
 function NavItem({ to, icon: Icon, children, end, count, hot }) {
   return <NavLink to={to} end={end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}><Icon size={16} aria-hidden="true" /><span className="truncate">{children}</span>{count > 0 && <span className={`count ${hot ? 'hot' : ''}`}>{count}</span>}</NavLink>;
@@ -150,19 +151,10 @@ function PageCrumb({ isCustomer }) {
   return <div className="crumb"><Icon size={16} aria-hidden="true" /><span className="truncate">{title}</span></div>;
 }
 
-function SideFooter({ isCustomer }) {
-  const { me, role } = useAuth();
-  return (
-    <Link to={isCustomer ? '/kb' : '/kb'} className="side-card">
-      <span className="ic"><LifeBuoy size={16} /></span>
-      <span className="min-w-0"><b className="truncate">{me?.organization?.name || me?.customerCompany?.name || 'O2 workspace'}</b><small>{isCustomer ? 'Help center & guides' : `${labelize(role)} · Help & guides`}</small></span>
-    </Link>
-  );
-}
-
 export default function Layout() {
   const { role, isCustomer } = useAuth();
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('o2.sideCollapsed') === '1'; } catch { return false; } });
+  // The menu rests as a slim icon rail and opens while the pointer is over it; "Keep open" pins it.
+  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('o2.sidePinned') === '1'; } catch { return false; } });
   const [mobile, setMobile] = useState(false);
   const [views, setViews] = useState(null);
   const loc = useLocation();
@@ -173,18 +165,18 @@ export default function Layout() {
   useLive((e) => e.type.startsWith('ticket'), () => loadViews());
   const toggle = () => {
     if (window.matchMedia('(max-width: 991px)').matches) { setMobile((m) => !m); return; }
-    setCollapsed((c) => { try { localStorage.setItem('o2.sideCollapsed', c ? '0' : '1'); } catch { /* ignore */ } return !c; });
+    setPinned((v) => { try { localStorage.setItem('o2.sidePinned', v ? '0' : '1'); } catch { /* ignore */ } return !v; });
   };
   const manager = ['ADMIN', 'MANAGER'].includes(role);
   const wide = /^\/projects\/[^/]+\/(board|timeline|list|tasks)/.test(loc.pathname);
   return (
-    <div className={`app ${collapsed ? 'collapsed' : ''} ${mobile ? 'mobile-open' : ''}`}>
+    <div className={`app ${pinned ? 'pinned' : 'rail'} ${mobile ? 'mobile-open' : ''}`}>
       <a href="#main" className="skip-link">Skip to content</a>
       <div className="side-backdrop" onClick={() => setMobile(false)} aria-hidden="true" />
       <aside className="side sidebar" aria-label="Main menu">
         <div className="side-brand">
-          <Link to="/" aria-label={`${APP_NAME} home`}><BrandLogo /></Link>
-          <button className="btn btn-ghost btn-sm btn-icon" onClick={toggle} aria-label="Collapse sidebar" title="Collapse sidebar"><PanelLeft size={16} /></button>
+          <Link to="/" aria-label={`${APP_NAME} home`} className="side-logo"><img src="/logo-mark.webp" className="side-mark" alt="" aria-hidden="true" /><BrandLogo /></Link>
+          <button className="btn btn-ghost btn-sm btn-icon side-pin" onClick={toggle} aria-pressed={pinned} aria-label={pinned ? 'Let the menu close' : 'Keep the menu open'} title={pinned ? 'Let the menu close (opens on hover)' : 'Keep the menu open'}>{pinned ? <PinOff size={15} /> : <Pin size={15} />}</button>
         </div>
         <nav>
           {isCustomer ? <>
@@ -209,13 +201,11 @@ export default function Layout() {
             {role === 'ADMIN' && <NavItem to="/settings" icon={Settings}>Settings</NavItem>}
           </>}
         </nav>
-        <div className="grow" />
-        <SideFooter isCustomer={isCustomer} />
       </aside>
       <div className="app-main main">
         <div className="panel">
           <header className="page-bar">
-            <button className={`btn btn-ghost btn-sm btn-icon side-toggle ${collapsed ? '' : 'd-lg-none'}`} onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Open menu'} title="Sidebar"><PanelLeft size={16} /></button>
+            <button className="btn btn-ghost btn-sm btn-icon side-toggle d-lg-none" onClick={toggle} aria-label="Open menu" title="Menu"><PanelLeft size={16} /></button>
             <PageCrumb isCustomer={isCustomer} />
             <GlobalSearch />
             <div className="right">

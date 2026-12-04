@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { parse, dateOnly, fmtDate } from '../lib/http.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { projectAccess } from '../policies/access.js';
+import { projectAccess, requireOrg } from '../policies/access.js';
 import { rollup } from '../domain/progress.js';
 import { addDays } from '../domain/calendar.js';
 import { scheduleSummary } from '../services/planVariance.js';
@@ -24,6 +24,7 @@ const days = (from, to) => { const out = []; for (let d = from; d <= to; d = add
 const isWeekday = (d) => { const w = new Date(`${d}T00:00:00Z`).getUTCDay(); return w !== 0 && w !== 6; };
 
 async function load(req) {
+  requireOrg(req.auth, 'reports.project'); // employees do not get reports
   const a = await projectAccess(req.auth, req.params.projectId);
   a.require('project.viewInternal');
   return a;
@@ -211,6 +212,9 @@ r.get('/reports/sprint/:sprintId', async (req, res) => {
   const others = await prisma.sprint.findMany({ where: { projectId: p.id }, orderBy: { startDate: 'asc' }, select: { id: true, name: true, status: true, startDate: true, endDate: true } });
   const withHours = (i) => ({ ...row(i), loggedHours: r1(logged.get(i.id) || 0) });
   const rate = a.can('project.financials') && p.hourlyRate != null ? Number(p.hourlyRate) : null; // confidential
+  // budget — confidential: project director and administrators only (never project managers or team members)
+  const budget = a.can('project.financials') ? await projectBudget(p) : null;
+  const sprintCost = budget ? await projectBudget(p, { from, to }) : null;
   res.json({
     ...header(a, b, { kind: 'sprint', from, to }),
     sprint: { id: s.id, number: s.number, name: s.name, goal: s.goal, status: s.status, startDate: from, endDate: to, startedAt: s.startedAt, completedAt: s.completedAt },
@@ -220,6 +224,7 @@ r.get('/reports/sprint/:sprintId', async (req, res) => {
     done: done.sort((x, y) => (x.actualFinish || '').localeCompare(y.actualFinish || '')).map(withHours), open: open.map(withHours),
     movedOn: moved.map((i) => ({ ...withHours(i), to: carried.find((c) => c.id === i.id)?.toName ?? null, statusWhenMoved: carried.find((c) => c.id === i.id)?.status ?? null })),
     sprints: others.map((x) => ({ id: x.id, name: x.name, status: x.status, startDate: fmtDate(x.startDate), endDate: fmtDate(x.endDate) })),
+    ...(budget && { budget: { ...budget, period: sprintCost && { hours: sprintCost.hours, spent: sprintCost.spent, people: sprintCost.people } } }),
   });
 });
 

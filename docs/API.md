@@ -56,7 +56,7 @@ Writes need `sprint.manage` (admin, director, manager). `POST /sprints` and `/sp
 `GET /sprints` · `POST /sprints` · `POST /sprints/generate` · `POST /sprints/auto-assign` · `PUT /sprints/assign` · `PATCH|DELETE /sprints/:sprintId` · `POST /sprints/:sprintId/start` · `GET /sprints/:sprintId/review` (every task with done/open state, what was moved on, next sprints) · `POST /sprints/:sprintId/carry-over {to: sprintId|'new', itemIds?}` · `POST /sprints/:sprintId/complete` (409 while any task is unfinished) · task lists accept `sprintId=<id>|none`
 
 ## Project reports `/projects/:id/reports` (project.viewInternal)
-`GET /reports/options` (sprints, project dates) · `GET /reports/period?from=&to=&kind=week|month|project` (header, KPIs, daily/weekly series, team, phases, milestones, completed/missed/in-progress/blocked/overdue/upcoming tasks, risks, issues) · `GET /reports/sprint/:sprintId` (KPIs, burndown, done/open/moved-on lists, team). PDF and Excel are built in the browser from these payloads.
+`GET /reports/options` (sprints, project dates) · `GET /reports/period?from=&to=&kind=week|month|project` (header, KPIs, daily/weekly series, team, phases, milestones, completed/missed/in-progress/blocked/overdue/upcoming tasks, risks, issues) · `GET /reports/sprint/:sprintId` (KPIs, burndown, done/open/moved-on lists, team; `budget` with the sprint's own cost in `budget.period` for project directors and administrators only). Project reports are for administrators and managers (org role); employees get 403. PDF and Excel are built in the browser from these payloads.
 
 ## Time `/time`
 `GET /time/week?weekStart=` · `PUT /time/cell` (set the hours of one task on one day) · `POST /time/entries` · `PATCH|DELETE /time/entries/:id` · `POST /time/timesheets/:id/submit` · `GET /time/approvals?status=` · `POST /time/timesheets/:id/approve|reject`
@@ -65,7 +65,7 @@ Writes need `sprint.manage` (admin, director, manager). `POST /sprints` and `/sp
 `GET /tickets` (status=open|…, priority, type, assigneeId, customerCompanyId, projectId, sla=BREACHED) · `POST /tickets` · `GET|PATCH /tickets/:id` · `POST /tickets/:id/status` (staff moving to RESOLVED/CLOSED must send `resolutionNote` ≥10 chars and `resolutionFileId` of a file attached to the ticket; this publishes or updates a knowledge-base article) · `POST /tickets/:id/messages` (`visibility` PUBLIC|INTERNAL) · `POST /tickets/:id/links` · `DELETE /tickets/:id/links/:workItemId` · `POST /tickets/:id/create-task` · `GET /tickets/export.csv`
 
 ## Reports
-`GET /dashboard` (role-specific payload: `kind` = management | employee | customer; managers also get blocked tasks on projects they manage) · `GET /workload?from=&to=` · `GET /reports/portfolio.csv` · `GET /reports/time.csv?from=&to=&projectId=`
+`GET /dashboard` (role-specific payload: `kind` = management | employee | customer and `scope` = portfolio (administrators and project directors: every project they oversee) | manager (project managers: only the projects they manage) | employee; managers also get blocked tasks on projects they manage) · `GET /workload?from=&to=` · `GET /reports/portfolio.csv` · `GET /reports/time.csv?from=&to=&projectId=`
 
 ## Operations
 `GET /health` (liveness) · `GET /ready` (database reachable)

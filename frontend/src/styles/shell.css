@@ -1,0 +1,33 @@
+/* Side menu: rests as a slim icon rail and opens over the page while the pointer is on it.
+   "Keep the menu open" (the pin) turns it back into a normal fixed column. Phones keep the slide-in drawer. */
+:root { --rail-w: 68px; }
+.side-brand { min-height: 48px; padding: 0.1rem 0.15rem 0.6rem 0.35rem; gap: 0.4rem; }
+.side-logo { display: inline-flex; align-items: center; min-width: 0; }
+.side-brand .brand-logo { height: 40px; width: auto; max-width: 180px; display: block; image-rendering: auto; }
+.side-mark { display: none; height: 26px; width: auto; }
+.side-pin { flex-shrink: 0; color: var(--muted); }
+.side-pin[aria-pressed='true'] { color: var(--brand); }
+.j-auth-brand .brand-logo.full { height: auto; width: 300px; max-width: 80%; }
+
+@media (min-width: 992px) {
+  .app.rail .side {
+    position: fixed; top: 0; left: 0; bottom: 0; width: var(--rail-w); padding: 0.9rem 0.65rem 0.85rem;
+    background: var(--shell); transition: width 0.18s ease, box-shadow 0.18s ease; z-index: 1040;
+  }
+  .app.rail .app-main { margin-left: var(--rail-w); padding-left: 0; }
+  .app.rail .side .nav-item { padding: 0 0.95rem; }
+  .app.rail .side .nav-item > .truncate, .app.rail .side .sec { transition: opacity 0.12s ease; white-space: nowrap; }
+  .app.rail .side-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+  /* closed rail */
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .brand-logo, .app.rail .side:not(:hover):not(:has(:focus-visible)) .side-pin { display: none; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .side-mark { display: block; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .nav-item > .truncate { opacity: 0; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .sec { color: transparent; position: relative; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .sec * { visibility: hidden; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .sec::after { content: ''; position: absolute; left: 0.9rem; right: 0.9rem; top: 55%; border-top: 1px solid var(--line-strong); }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .nav-item .count { position: absolute; top: 6px; left: 27px; min-width: 8px; width: 8px; height: 8px; padding: 0; font-size: 0; line-height: 0; border-radius: 50%; background: var(--brand); border-color: #fff; }
+  .app.rail .side:not(:hover):not(:has(:focus-visible)) .nav-item .count.hot { background: var(--red); }
+  /* open on hover / keyboard focus: floats over the page */
+  .app.rail .side:hover, .app.rail .side:has(:focus-visible) { width: var(--sidebar-w); box-shadow: 0 12px 40px rgba(15, 23, 42, 0.16), 1px 0 0 var(--line-strong); transition-delay: 0.06s; }
+  .app.rail .side:hover .side-brand, .app.rail .side:has(:focus-visible) .side-brand { justify-content: space-between; }
+}

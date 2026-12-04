@@ -69,8 +69,8 @@ export default function App() {
                 <Route path="team" element={<Team />} />
                 <Route path="settings" element={<ProjectSettings />} />
                 <Route path="activity" element={<Activity />} />
-                <Route path="report" element={<StatusReport />} />
-                <Route path="reports" element={<ProjectReportsTab />} />
+                <Route path="report" element={<ManagerOnly><StatusReport /></ManagerOnly>} />
+                <Route path="reports" element={<ManagerOnly><ProjectReportsTab /></ManagerOnly>} />
                 <Route path="board" element={<BoardTab />} />
                 <Route path="list" element={<ListTab />} />
                 <Route path="timeline" element={<TimelineTab />} />
@@ -88,7 +88,7 @@ export default function App() {
               <Route path="time/approvals" element={<Navigate to="/time?tab=approvals" replace />} />
               <Route path="reports" element={<ManagerOnly><Reports /></ManagerOnly>} />
               <Route path="workload" element={<Navigate to="/planner" replace />} />
-              <Route path="planner" element={<ResourcePlanner />} />
+              <Route path="planner" element={<ManagerOnly><ResourcePlanner /></ManagerOnly>} />
               <Route path="people" element={<InternalOnly><People /></InternalOnly>} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="profile" element={<Profile />} />

@@ -271,7 +271,7 @@ function ReportView({ doc }) {
         </div>)}
 
       {visual('phases') && <Phases phases={doc.phases} />}
-      {doc.budget ? <div className="rx-row rx-1-1 rx-budget"><BudgetPanel budget={doc.budget} progress={doc.cover.progress} />{doc.milestones.length ? <Milestones items={doc.milestones} /> : visual('team') && <Team team={doc.team} />}</div>
+      {doc.budget ? <div className={`rx-row rx-budget ${doc.milestones.length || (visual('team') && doc.team.length) ? 'rx-1-1' : ''}`}><BudgetPanel budget={doc.budget} progress={doc.projectProgress ?? doc.cover.progress} />{doc.milestones.length ? <Milestones items={doc.milestones} /> : visual('team') && doc.team.length > 0 && <Team team={doc.team} />}</div>
         : <Milestones items={doc.milestones} />}
       {visual('team') && (!doc.budget || doc.milestones.length > 0) && <Team team={doc.team} />}
       {tables.filter((s) => s.id !== 'team' || doc.kind === 'sprint').map((s) => <TaskTable key={s.id} s={s} />)}

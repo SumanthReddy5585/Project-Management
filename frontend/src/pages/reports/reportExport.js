@@ -116,7 +116,7 @@ export async function downloadPdf(doc, orgName = '') {
   if (doc.phases?.length) { need(16 + doc.phases.length * 8); y = phaseBars(pdf, doc.phases, M, y, W - 2 * M) + 5; }
 
   // ---- budget block (confidential)
-  if (doc.budget?.spent != null) { need(30); y = budgetBlock(pdf, doc.budget, doc.cover?.progress, M, y, W - 2 * M) + 5; }
+  if (doc.budget?.spent != null) { need(30); y = budgetBlock(pdf, doc.budget, doc.projectProgress ?? doc.cover?.progress, M, y, W - 2 * M) + 5; }
 
   // ---- tables
   for (const s of doc.sections) {

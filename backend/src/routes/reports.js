@@ -134,8 +134,8 @@ r.get('/workload/weeks', async (req, res) => {
 
 // Project delivery for the staff dashboard, across the active projects the user can see:
 // tasks planned to finish vs actually finished per week (last 8 weeks), on-time rate, status mix, coming milestones.
-async function deliveryStats(a, today) {
-  const projects = await prisma.project.findMany({ where: { ...visibleProjectsWhere(a), status: { in: ['ACTIVE', 'ON_HOLD'] } }, select: { id: true, code: true } });
+async function deliveryStats(a, today, onlyIds = null) {
+  const projects = await prisma.project.findMany({ where: { ...visibleProjectsWhere(a), status: { in: ['ACTIVE', 'ON_HOLD'] }, ...(onlyIds && { id: { in: onlyIds } }) }, select: { id: true, code: true } });
   const pcode = new Map(projects.map((p) => [p.id, p.code]));
   const items = projects.length ? await prisma.workItem.findMany({ where: { projectId: { in: [...pcode.keys()] }, type: { not: 'MODULE' } },
     select: { id: true, projectId: true, title: true, type: true, status: true, plannedFinish: true, actualFinish: true } }) : [];
@@ -226,10 +226,21 @@ r.get('/dashboard', async (req, res) => {
     timesheet: { weekStart: ws, status: sheet?.status ?? 'DRAFT', hours: (sheet?.entries ?? []).reduce((s, e) => s + Number(e.hours), 0) },
     myTickets: myTickets.map((t) => ({ id: t.id, number: t.number, subject: t.subject, status: t.status, priority: t.priority })), unreadMentions: mentions, unreadNotifications: unread,
   };
-  employee.delivery = await deliveryStats(a, today);
   employee.approvals = await pendingApprovals(a);
-  if (a.orgRole === 'EMPLOYEE') return res.json({ kind: 'employee', ...employee });
+  if (a.orgRole === 'EMPLOYEE') {
+    employee.delivery = await deliveryStats(a, today);
+    return res.json({ kind: 'employee', scope: 'employee', ...employee });
+  }
+  // Which dashboard: administrators and project directors see the whole portfolio they oversee;
+  // project managers see the projects they manage (as project manager).
+  const membership = await prisma.membership.findUnique({ where: { organizationId_userId: { organizationId: a.orgId, userId: a.userId } }, select: { projectDirector: true } });
+  const scope = a.orgRole === 'ADMIN' || membership?.projectDirector ? 'portfolio' : 'manager';
+  const managed = scope === 'manager'
+    ? (await prisma.projectMember.findMany({ where: { userId: a.userId, role: { in: ['MANAGER', 'DIRECTOR'] }, project: { organizationId: a.orgId } }, select: { projectId: true } })).map((m) => m.projectId)
+    : null;
+  employee.delivery = await deliveryStats(a, today, managed);
   const pf = await portfolio(a);
+  if (managed) { const keep = new Set(managed); pf.projects = pf.projects.filter((p) => keep.has(p.id)); pf.milestones = pf.milestones.filter((m) => keep.has(m.projectId)); }
   const wl = await workload(a, ws, addDays(ws, 13));
   // managers and directors also see blocked work on the projects they run, not only their own
   const runWhere = a.orgRole === 'ADMIN' ? { organizationId: a.orgId } : { organizationId: a.orgId, members: { some: { userId: a.userId, role: { in: ['MANAGER', 'DIRECTOR'] } } } };
@@ -237,7 +248,7 @@ r.get('/dashboard', async (req, res) => {
     include: { project: { select: { id: true, code: true, name: true, status: true } }, parent: { select: { title: true } }, _count: { select: { children: { where: { status: { not: 'CANCELLED' } } } } } }, orderBy: [{ updatedAt: 'desc' }], take: 20 });
   const seen = new Set(employee.blocked.map((b) => b.id));
   employee.blocked = [...employee.blocked, ...teamBlocked.filter((i) => !seen.has(i.id)).map(wi)];
-  res.json({ kind: 'management', ...employee, portfolio: pf.projects, milestones: pf.milestones, tickets: await ticketStats(a), workload: wl,
+  res.json({ kind: 'management', scope, ...employee, portfolio: pf.projects, milestones: pf.milestones, tickets: await ticketStats(a), workload: wl,
     definitions: {
       progress: 'Effort-weighted completion of leaf work items (docs/CALCULATIONS.md).',
       scheduleVariance: 'Working days between the latest planned finish now and in the most recent baseline. Positive = late.',

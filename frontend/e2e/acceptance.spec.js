@@ -202,7 +202,7 @@ test.describe.serial('manager → client → request workflow', () => {
     await expect(dlg.getByText(`resolution-${code}.txt`)).toBeVisible();
     await dlg.getByRole('button', { name: 'Resolve ticket' }).click();
     await expect(agent.locator('.ticket-head').getByText('Resolved')).toBeVisible();
-    await expect(agent.getByText(/knowledge base/i).first()).toBeVisible();
+    await expect(agent.locator('main').getByText(/knowledge base/i).first()).toBeVisible();
     await agent.close();
     const client = await browser.newPage();
     await login(client, 'customer@demo.local');

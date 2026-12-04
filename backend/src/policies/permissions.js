@@ -17,6 +17,7 @@ export const ORG_CAPS = {
   'ticket.work': ALL_INTERNAL, // assign, internal notes, status changes
   'workload.view': ['ADMIN', 'MANAGER'],
   'reports.portfolio': ['ADMIN', 'MANAGER'], // managers: only projects they can access
+  'reports.project': ['ADMIN', 'MANAGER'], // project, sprint, weekly and monthly reports: not for employees
   'time.log': ALL_INTERNAL,
 };
 

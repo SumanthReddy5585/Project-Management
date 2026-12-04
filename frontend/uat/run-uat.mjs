@@ -790,13 +790,13 @@ async function main() {
   // ======================= L. Dashboard and notifications =======================
   await tc('L01', 'Manager dashboard', async () => {
     const p = await ui('manager'); await go(p, '/');
-    for (const t of ['Active projects', 'Overdue tasks', 'Open tickets', 'My week', 'Needs your attention']) ok(await p.getByText(new RegExp(`^${t}`)).first().isVisible(), `${t} missing`);
+    for (const t of ['My projects', 'Overdue tasks', 'Blocked', 'Waiting on you', 'Milestones', 'My week', 'Needs your attention']) ok(await p.locator('main').getByText(new RegExp(`^${t}`, 'i')).first().isVisible(), `${t} missing`);
     return `${await shot(p, 'L01-manager-dashboard')}`;
   });
   await tc('L02', 'Employee dashboard', async () => {
     const p = await ui('dev1'); await go(p, '/');
-    for (const t of ['My open tasks', 'Overdue', 'My tickets', 'My week']) ok(await p.getByText(t, { exact: true }).first().isVisible(), `${t} missing`);
-    ok(!(await p.getByText('Active projects', { exact: true }).count()), 'manager card shown to an employee');
+    for (const t of ['Open tasks', 'Due this week', 'Overdue', 'Blocked', 'My tickets', 'My week']) ok(await p.locator('main').getByText(t, { exact: true }).first().isVisible(), `${t} missing`);
+    ok(!(await p.getByText(/Team load|All projects|Portfolio/).count()), 'manager or portfolio card shown to an employee');
     return `${await shot(p, 'L02-employee-dashboard')}`;
   });
   await tc('L03', 'Notifications', async () => {
@@ -979,12 +979,70 @@ async function main() {
     ok(!(await m.locator('.bp').count()) && !(await m.getByText(/Budget spent|Budget left/).count()), 'budget shown in the manager\'s report');
     return `summary, scorecard, burn-up, status, phases, team; budget only for the director; ${s1}`;
   });
-  await tc('L04', 'Dashboard: delivery trend, health, team load and support', async () => {
+  await tc('L04', 'Project manager dashboard: the projects they run', async () => {
     const p = await ui('manager'); await go(p, '/');
-    for (const t of ['Delivery trend', 'Portfolio health', 'Team load', 'Support desk', 'Projects', 'Milestones']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${t} missing`);
-    ok(await p.locator('.dx-hero').isVisible(), 'hero missing'); ok(!(await p.getByText('Budgets', { exact: true }).count()), 'budget card shown to the manager');
-    const d = await ui('director'); await go(d, '/');
-    return `manager sees delivery, health, team, support, milestones (no budgets); director budgets card: ${await d.getByText('Budgets', { exact: true }).count() ? 'yes' : 'no'}; ${await shot(p, 'L04-dashboard')}`;
+    ok(await p.locator('.dx-head').getByText(/My projects/).isVisible(), 'manager header missing');
+    for (const t of ['Delivery on my projects', 'Needs your attention', 'Team load', 'Milestones', 'Support desk']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${t} missing`);
+    const tiles = await p.locator('.dx-tile').count(); ok(tiles > 0, 'no project tiles');
+    const dash = await (await as('manager')).get('/api/dashboard');
+    ok(dash.scope === 'manager' && tiles === dash.portfolio.length, `tiles ${tiles} vs managed ${dash.portfolio.length}`);
+    ok(!(await p.getByText('Budgets', { exact: true }).count()) && !(await p.getByText(/Budget used|Budget spent/).count()), 'budget shown to the manager');
+    const h = (await p.locator('.dx-head').boundingBox()).height; const k = (await p.locator('.dx-kpi').first().boundingBox()).height;
+    ok(h <= 130 && k <= 80, `header ${h}px / KPI ${k}px too tall`);
+    return `${tiles} project tiles (only projects they manage); header ${Math.round(h)} px, KPI cards ${Math.round(k)} px; no budget; ${await shot(p, 'L04-dashboard-manager')}`;
+  });
+  await tc('L05', 'Admin and director dashboard: whole portfolio and its status', async () => {
+    const out = [];
+    for (const who of ['admin', 'director']) {
+      const p = await ui(who); await go(p, '/');
+      ok(await p.locator('.dx-head').getByText(/Portfolio overview/).isVisible(), `${who}: portfolio header missing`);
+      for (const t of ['Portfolio health', 'Project status', 'All projects', 'Portfolio delivery']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${who}: ${t} missing`);
+      const rows = await p.locator('.dx-table tbody tr').count();
+      const dash = await (await as(who)).get('/api/dashboard'); ok(dash.scope === 'portfolio', `${who} scope ${dash.scope}`);
+      ok(await p.getByText('Budgets', { exact: true }).count(), `${who}: budget card missing`);
+      out.push(`${who}: ${rows} projects listed, budgets shown, ${await shot(p, `L05-dashboard-${who}`)}`);
+    }
+    return out.join('; ');
+  });
+  await tc('L06', 'Team member dashboard; no Reports or Resource planner', async () => {
+    const p = await ui('dev1'); await go(p, '/');
+    ok(await p.locator('.dx-head').getByText(/My work/).isVisible(), 'employee header missing');
+    for (const t of ['My tasks', 'My projects', 'My tickets', 'Milestones']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${t} missing`);
+    ok(!(await p.locator('.side a[href="/reports"]').count()) && !(await p.locator('.side a[href="/planner"]').count()), 'Reports / planner in the menu');
+    const s1 = await shot(p, 'L06-dashboard-employee');
+    await go(p, '/reports'); ok(new URL(p.url()).pathname === '/', 'employee reached /reports');
+    await go(p, '/planner'); ok(new URL(p.url()).pathname === '/', 'employee reached /planner');
+    await go(p, `/projects/${S.pid}`); ok(!(await p.locator('.proj-tabs a[href$="/reports"]').count()), 'project Reports tab shown to the employee');
+    await go(p, `/projects/${S.pid}/reports`); ok(!new URL(p.url()).pathname.endsWith('/reports'), 'employee reached project reports');
+    await rejects((await as('dev1')).get(`/api/projects/${S.pid}/reports/options`), 403);
+    for (const who of ['manager', 'director', 'admin']) { const m = await ui(who); await go(m, '/'); ok(await m.locator('.side a[href="/reports"]').count() && await m.locator('.side a[href="/planner"]').count(), `${who}: Reports / planner missing`); }
+    return `menu without Reports / planner; /reports, /planner and project reports redirect; API 403; manager, director, admin still have both; ${s1}`;
+  });
+  await tc('L07', 'Menu rests as icons, opens on hover; new O2 PMS logo', async () => {
+    const p = await ui('manager'); await go(p, '/'); await p.mouse.move(1300, 700); await p.waitForTimeout(400);
+    const side = p.locator('aside.side');
+    const closed = (await side.boundingBox()).width; ok(closed <= 80, `closed menu ${closed}px`);
+    ok(!(await p.getByText(/O2 Digital Services|Help & guides/).count()), 'old footer still there');
+    await p.mouse.move(30, 300); await p.waitForTimeout(500);
+    const open = (await side.boundingBox()).width; ok(open >= 230, `menu did not open on hover (${open}px)`);
+    ok(await side.locator('img.brand-logo[src="/logo.webp"]').isVisible(), 'logo not shown');
+    const nat = await side.locator('img.brand-logo').evaluate((i) => [i.naturalWidth, i.naturalHeight, i.clientHeight]);
+    ok(nat[1] >= nat[2] * 2, `logo bitmap ${nat[1]}px tall for ${nat[2]}px on screen`);
+    const s1 = await shot(p, 'L07-menu-open');
+    await p.mouse.move(1300, 700); await p.waitForTimeout(500); ok((await side.boundingBox()).width <= 80, 'menu did not close');
+    return `closed ${Math.round(closed)} px, open ${Math.round(open)} px on hover; logo ${nat[0]}×${nat[1]} shown at ${nat[2]} px high (sharp on high-DPI); ${s1}`;
+  });
+  await tc('I09', 'Sprint report: budget for director and admin only', async () => {
+    const sp = (await (await as('manager')).get(`/api/projects/${S.pid}/sprints`)).data?.[0] ?? (await (await as('manager')).get(`/api/projects/${S.pid}/sprints`))[0];
+    ok(sp, 'no sprint');
+    const url = `/api/projects/${S.pid}/reports/sprint/${sp.id}`;
+    const dr = await (await as('director')).get(url); ok(dr.budget?.amount != null, 'director sprint report has no budget');
+    ok(!(await (await as('manager')).get(url)).budget, 'manager sprint report has a budget');
+    const p = await ui('director'); await go(p, `/projects/${S.pid}/reports?report=sprint`); await p.waitForSelector('.rx-cover', { timeout: 15000 });
+    ok(await p.locator('.bp').count() && await p.getByText(/Project budget spent/).count(), 'budget missing on the sprint report');
+    const m = await ui('manager'); await go(m, `/projects/${S.pid}/reports?report=sprint`); await m.waitForSelector('.rx-cover', { timeout: 15000 });
+    ok(!(await m.locator('.bp').count()) && !(await m.getByText(/Budget spent|Budget left|Sprint cost|Planned cost/).count()), 'budget shown on the manager\'s sprint report');
+    return `director: spent ${dr.budget.spent} of ${dr.budget.amount}, this sprint ${dr.budget.period?.spent}; manager: none; ${await shot(p, 'I09-sprint-budget-director')}`;
   });
 
   // A07 last: deactivating changes membership

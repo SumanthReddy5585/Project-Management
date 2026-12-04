@@ -63,6 +63,7 @@ function head(data, title, period) {
       schedule: scheduleLine(data), scheduleTone: scheduleTone(data),
     },
     budget: data.budget || null,
+    projectProgress: p.progress,
   };
 }
 
@@ -202,6 +203,15 @@ export function sprintDoc(data) {
   ];
   if (t.cost != null) doc.kpis.push({ label: 'Sprint cost', value: money(t.cost, t.currency), hint: `${h(t.hours)} × ${money2(t.rate, t.currency)}`, confidential: true },
     { label: 'Planned cost', value: money(t.estimate * t.rate, t.currency), hint: `${h(t.estimate)} estimated × rate`, confidential: true });
+  // the project's budget, as it stands — confidential: only sent to project directors and administrators
+  const b = data.budget;
+  if (b?.spent != null) {
+    doc.kpis.push({ label: 'Project budget spent', value: money(b.spent, b.currency), hint: b.amount != null ? `${b.usedPct}% of ${money(b.amount, b.currency)}` : 'no budget amount set', tone: b.remaining < 0 ? 'bad' : 'ok', confidential: true });
+    if (b.amount != null) doc.kpis.push({ label: b.remaining < 0 ? 'Over budget' : 'Budget left', value: money(Math.abs(b.remaining), b.currency), hint: `at ${money2(b.rate, b.currency)} per hour`, tone: b.remaining < 0 ? 'bad' : 'ok', confidential: true });
+    const bf = budgetFacts(b, data.project.progress);
+    if (bf.line) doc.summary.push(bf.line);
+    if (bf.rag) doc.rag.push(bf.rag);
+  }
   doc.sections = [
     { id: 'done', title: 'Completed', tone: 'ok', columns: [...TASK_COLS, { key: 'actualFinish', label: 'Finished', width: 13 }, { key: 'estimateHours', label: 'Estimate', width: 10, align: 'right' }, { key: 'loggedHours', label: 'Logged', width: 10, align: 'right' }],
       rows: data.done.map((x) => ({ ...x, title: taskTitle(x), assignee: x.assignee || '—', actualFinish: dShort(x.actualFinish), estimateHours: x.estimateHours ?? '—' })), empty: 'No task is completed yet.' },
@@ -212,6 +222,7 @@ export function sprintDoc(data) {
     { id: 'team', title: 'Team', columns: [{ key: 'name', label: 'Person', width: 26, grow: true }, { key: 'tasks', label: 'Tasks', width: 9, align: 'right' }, { key: 'done', label: 'Done', width: 9, align: 'right' },
       { key: 'movedOn', label: 'Moved on', width: 11, align: 'right' }, { key: 'estimate', label: 'Estimate h', width: 12, align: 'right' }, { key: 'hours', label: 'Logged h', width: 11, align: 'right' }],
       rows: data.team, empty: 'No tasks in this sprint.' },
+    ...(b?.people?.length && b.rate != null ? [budgetSection(b)] : []),
   ];
   doc.fileBase = `${data.project.code}-${s.name.replace(/\s+/g, '-')}-report`;
   return doc;

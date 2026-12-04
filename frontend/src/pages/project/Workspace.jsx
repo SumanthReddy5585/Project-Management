@@ -85,6 +85,9 @@ function ProjectTabs({ base, p, can, isCustomer }) {
     document.addEventListener('mousedown', off);
     return () => document.removeEventListener('mousedown', off);
   }, [open]);
+  // reports are for project managers, directors and administrators — not for team members (employees)
+  const { role } = useAuth();
+  const staffReports = ['ADMIN', 'MANAGER'].includes(role);
   const locked = planLocked(p, isCustomer);
   const sLocked = sprintsLocked(p, isCustomer);
   const path = (to) => (to ? `${base}/${to}` : base);
@@ -92,9 +95,9 @@ function ProjectTabs({ base, p, can, isCustomer }) {
   const inTasks = TASK_VIEWS.some(([k]) => k === sub) || sub === 'tasks';
   const main = isCustomer
     ? [['', 'Summary', LayoutDashboard], ['tasks', 'Tasks', Rows3], ['calendar', 'Calendar', CalendarDays], ['approvals', 'Approvals', ClipboardCheck], ['updates', 'Updates', MessagesSquare], ['files', 'Files', FolderOpen]]
-    : [['', 'Summary', LayoutDashboard], ['plan', p.planApprovedAt ? 'Plan vs original' : 'Plan (not approved)', ListChecks], ['list', 'Tasks', Rows3], ['approvals', 'Approvals', ClipboardCheck], ['reports', 'Reports', BarChart3]];
+    : [['', 'Summary', LayoutDashboard], ['plan', p.planApprovedAt ? 'Plan vs original' : 'Plan (not approved)', ListChecks], ['list', 'Tasks', Rows3], ['approvals', 'Approvals', ClipboardCheck], ...(staffReports ? [['reports', 'Reports', BarChart3]] : [])];
   const more = isCustomer ? [] : [['files', 'Files', FolderOpen], ['updates', 'Updates', MessagesSquare], ...(can('register.view') ? [['risks', 'Risks & issues', ShieldAlert]] : []),
-    ['team', `Team (${p.members.filter((m) => m.role !== 'CUSTOMER').length})`, Users], ['activity', 'Activity', History], ['report', 'One-page status report', FileText]];
+    ['team', `Team (${p.members.filter((m) => m.role !== 'CUSTOMER').length})`, Users], ['activity', 'Activity', History], ...(staffReports ? [['report', 'One-page status report', FileText]] : [])];
   const inMore = more.find(([to]) => to && loc.pathname.startsWith(path(to)));
   const lockTip = sLocked ? 'Opens once the project manager creates the sprints' : 'Opens once the project director approves the plan';
   const isLockedTab = (to) => (locked && LOCKED.has(to)) || (sLocked && SPRINT_LOCKED.has(to));

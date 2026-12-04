@@ -33,7 +33,7 @@ async function mePayload(auth) {
     user: { id: user.id, name: user.name, email: user.email, title: user.title, department: user.department, phone: user.phone },
     mustChangePassword: user.mustChangePassword,
     organization: { id: org.id, name: org.name, timezone: org.timezone },
-    role: m.role, customerCompany: m.customerCompany ? { id: m.customerCompany.id, name: m.customerCompany.name } : null,
+    role: m.role, projectDirector: Boolean(m.projectDirector), customerCompany: m.customerCompany ? { id: m.customerCompany.id, name: m.customerCompany.name } : null,
     csrfToken: auth.csrfToken, emailDelivery: config.emailConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED', permissions: matrix,
   };
 }
