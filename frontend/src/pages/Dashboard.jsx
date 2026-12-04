@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlarmClock, ArrowRight, BarChart3, CalendarClock, CheckCircle2, ClipboardCheck, FileCheck2, Flag, FolderKanban, GitPullRequestArrow, Hourglass, Inbox, ListTodo, OctagonAlert, Plus, ShieldAlert, Star, Timer, Undo2, Wallet } from 'lucide-react';
+import { AlarmClock, ArrowRight, BarChart3, Users, CalendarClock, CheckCircle2, ClipboardCheck, FileCheck2, Flag, FolderKanban, GitPullRequestArrow, Hourglass, Inbox, ListTodo, OctagonAlert, Plus, ShieldAlert, Star, Timer, Undo2, Wallet } from 'lucide-react';
 import { get } from '../api/client.js';
 import { useLoad } from '../lib/hooks.js';
 import { useLive } from '../lib/live.js';
@@ -63,8 +63,8 @@ function Head({ user, title, line, stats, actions }) {
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   return (
     <div className="dx-head">
+      <span className="dx-eyebrow dx-corner">{title} · {new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
       <div className="dx-head-text">
-        <span className="dx-eyebrow">{title} · {new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
         <h1>{greet}, {user?.name?.split(' ')[0]}</h1>
         <p>{line}</p>
       </div>
@@ -483,7 +483,7 @@ export default function StaffDashboard() {
         budgets.length ? { label: 'Budget used', sub: `${fmtMoney(bSpent, cur)} of ${fmtMoney(bTotal, cur)} · confidential`, value: Math.min(100, pct(bSpent, bTotal)), text: `${pct(bSpent, bTotal)}%`, color: pct(bSpent, bTotal) > 100 ? '#f87171' : '#fbbf24' }
           : { label: 'Team booked', sub: 'next two weeks', value: Math.min(100, pct(plan, cap)), text: `${pct(plan, cap)}%`, color: '#fbbf24' }]}
         line={attention ? `${attention} of ${running.length} running projects need attention.` : running.length ? `All ${running.length} running projects are on track.` : 'No running projects yet.'}
-        actions={actions(<><Link to="/projects?new=1" className="btn btn-sm dx-btn-ghost"><Plus size={14} /> New project</Link><Link to="/reports" className="btn btn-sm dx-btn-ghost"><BarChart3 size={14} /> Reports</Link></>)} />
+        actions={<><Link to="/projects?new=1" className="btn btn-sm dx-btn-light"><Plus size={14} /> New project</Link><Link to="/reports" className="btn btn-sm dx-btn-ghost"><BarChart3 size={14} /> Reports</Link><Link to="/planner" className="btn btn-sm dx-btn-ghost"><Users size={14} /> Resource planner</Link></>} />
       <div className="dx-kpis n6">
         <Kpi to="/projects" icon={FolderKanban} tone="blue" label="Projects" value={ps.length} foot={`${running.length} running`}>
           <StackBar height={4} parts={['GREEN', 'AMBER', 'RED'].map((h) => ({ label: HEALTH[h][0], value: n[h], color: healthTone(h) }))} /></Kpi>

@@ -25,6 +25,8 @@
   box-shadow: 0 8px 22px -14px rgba(11, 22, 38, .6); }
 .dx-head-text { min-width: 230px; flex: 1 1 230px; }
 .dx-head h1, .dx-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dx-corner { position: absolute; top: .55rem; right: 1.15rem; max-width: 45%; text-align: right; }
+.dx-head { padding-top: 1.35rem; }
 .dx-eyebrow { display: block; font-size: .64rem; letter-spacing: .12em; text-transform: uppercase; color: #93b4e6; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dx-head h1 { font-size: 1.12rem; font-weight: 700; letter-spacing: -.01em; margin: .1rem 0 .05rem; color: #fff; line-height: 1.25; }
 .dx-head p { margin: 0; color: #b9c8de; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -225,3 +227,4 @@
 .dx-tile-foot span { display: inline-flex; align-items: center; gap: .3rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dx-mine { font-size: .72rem; font-weight: 600; color: var(--brand-ink); background: var(--brand-soft); border-radius: 6px; padding: .1rem .45rem; white-space: nowrap; }
 .dx-pill.info { color: var(--brand-ink); background: var(--brand-soft); }
+.dx-head-stat .vz-ring-in b { font-size: .6rem; }

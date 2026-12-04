@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Loader2, CalendarDays, CalendarRange, Zap, LayoutList, CheckCircle2, AlertTriangle, XCircle, Info, Lock, Flag } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Loader2, CalendarDays, CalendarRange, Zap, LayoutList, CheckCircle2, AlertTriangle, XCircle, Info, Lock, Flag, CalendarClock, PackageCheck, Timer, OctagonAlert, ShieldAlert, LifeBuoy, Wallet, Gauge, Sparkles, TrendingDown, Repeat2, ListChecks, Clock } from 'lucide-react';
 import { Ring } from '../../components/viz.jsx';
 import BudgetPanel from '../../components/BudgetPanel.jsx';
 import { get } from '../../api/client.js';
@@ -120,15 +120,58 @@ function Cover({ doc }) {
   );
 }
 
+const RAG_ICON = { Schedule: CalendarClock, Delivery: PackageCheck, Effort: Timer, Blockers: OctagonAlert, 'Risks & issues': ShieldAlert, Support: LifeBuoy, Budget: Wallet, Completion: ListChecks, Burndown: TrendingDown, 'Carry-over': Repeat2, 'Carried over': Repeat2, Hours: Clock, 'Hours logged': Clock, Overdue: OctagonAlert, 'Overdue now': OctagonAlert, 'Missed deadlines': CalendarClock, Tasks: ListChecks, 'Tasks done': ListChecks, 'Budget spent': Wallet, 'Project budget spent': Wallet, Cost: Wallet, 'Cost this period': Wallet, 'Sprint cost': Wallet };
+const RAG_WORD = { ok: 'Good', warn: 'Watch', bad: 'Action', muted: 'Info' };
+/** Puts the figures in a summary line in bold so the eye finds them first. */
+const emph = (text) => text.split(/((?:[A-Z]{0,3}\$|₹|€|£)?\d[\d,]*(?:\.\d+)?(?:\s?%|\s?h\b| working days?| days?)?)/g)
+  .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part));
+
 function Summary({ doc }) {
+  const count = (list) => ({ bad: list.filter((x) => x.tone === 'bad').length, warn: list.filter((x) => x.tone === 'warn').length, ok: list.filter((x) => x.tone === 'ok').length });
+  const s = count(doc.summary); const r = count(doc.rag);
+  const verdict = r.bad ? ['bad', `${r.bad} area${r.bad === 1 ? ' needs' : 's need'} action`] : r.warn ? ['warn', `${r.warn} area${r.warn === 1 ? '' : 's'} to watch`] : ['ok', 'Every area is green'];
+  const VI = TONE_ICON[verdict[0]];
   return (
-    <div className="rx-row rx-2-1">
-      <Sec title="Executive summary" sub="The headlines, worst news first">
-        <ul className="rx-summary">{doc.summary.map((x, i) => { const I = TONE_ICON[x.tone] || Info; return <li key={i} className={`t-${x.tone}`}><I size={16} /><span>{x.text}</span></li>; })}</ul>
-      </Sec>
-      <Sec title="Scorecard" sub="Red, amber or green per area">
-        <ul className="rx-rag">{doc.rag.map((r) => <li key={r.label}><i style={{ background: TONE_C[r.tone] }} /><span>{r.label}</span><b className={`t-${r.tone}`}>{r.value}</b></li>)}</ul>
-      </Sec>
+    <div className="rx-row rx-2-1 rx-brief">
+      <section className="rx-sec rx-exec">
+        <header className="rx-exec-h">
+          <div><h3><span className="rx-h-ic"><Sparkles size={15} /></span>Executive summary</h3><p>The headlines, worst news first</p></div>
+          <div className="rx-tally">
+            {s.bad > 0 && <span className="t-bad"><XCircle size={13} />{s.bad} critical</span>}
+            {s.warn > 0 && <span className="t-warn"><AlertTriangle size={13} />{s.warn} watch</span>}
+            {s.ok > 0 && <span className="t-ok"><CheckCircle2 size={13} />{s.ok} good</span>}
+          </div>
+        </header>
+        <ol className="rx-summary">{doc.summary.map((x, i) => {
+          const I = TONE_ICON[x.tone] || Info;
+          return <li key={i} className={`t-${x.tone}`}><span className="rx-sum-ic"><I size={15} /></span><span className="rx-sum-t">{emph(x.text)}</span></li>;
+        })}</ol>
+        <dl className="rx-exec-foot">
+          <div><dt>Complete</dt><dd>{doc.cover.progress}%</dd></div>
+          {doc.cover.expected != null && <div><dt>Expected by today</dt><dd>{doc.cover.expected}%</dd></div>}
+          <div><dt>Schedule</dt><dd className={`t-${doc.cover.scheduleTone}`}>{doc.cover.schedule}</dd></div>
+          <div><dt>Health</dt><dd className={`h-${doc.health}`}><i />{HEALTH[doc.health] || '—'}</dd></div>
+        </dl>
+      </section>
+      <section className="rx-sec rx-scorecard">
+        <header className="rx-scorecard-h">
+          <div><h3><span className="rx-h-ic"><Gauge size={15} /></span>Scorecard</h3><p>Red, amber or green per area</p></div>
+        </header>
+        <div className={`rx-verdict t-${verdict[0]}`}>
+          <VI size={18} />
+          <div><b>{verdict[1]}</b><small>{r.bad} red · {r.warn} amber · {r.ok} green</small></div>
+        </div>
+        <div className="rx-rag-bar" aria-hidden="true">{doc.rag.map((x) => <i key={x.label} style={{ background: TONE_C[x.tone] }} title={x.label} />)}</div>
+        <ul className="rx-rag">{doc.rag.map((x) => {
+          const I = RAG_ICON[x.label] || Gauge;
+          return (
+            <li key={x.label} className={`t-${x.tone}`}>
+              <span className="rx-rag-ic"><I size={16} /></span>
+              <span className="rx-rag-t"><span>{x.label}</span><b>{x.value}</b></span>
+              <em>{RAG_WORD[x.tone] || ''}</em>
+            </li>);
+        })}</ul>
+      </section>
     </div>
   );
 }

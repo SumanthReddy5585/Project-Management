@@ -117,7 +117,7 @@ export function periodDoc(data) {
     { label: 'Delivery', tone: deliv == null ? 'muted' : deliv >= 0.9 ? 'ok' : deliv >= 0.6 ? 'warn' : 'bad', value: deliv == null ? 'Nothing due' : `${Math.round(deliv * 100)}% of due work done` },
     { label: 'Effort', tone: effortUsed == null ? 'muted' : effortUsed - pr > 30 ? 'bad' : effortUsed - pr > 15 ? 'warn' : 'ok', value: effortUsed == null ? 'No estimates' : `${effortUsed}% of estimate used` },
     { label: 'Blockers', tone: t.blocked || t.overdueNow ? (t.overdueNow > 3 ? 'bad' : 'warn') : 'ok', value: t.blocked || t.overdueNow ? `${t.blocked} blocked · ${t.overdueNow} overdue` : 'None' },
-    { label: 'Risks & issues', tone: topRisk?.score >= 15 || doc.issues.some((x) => x.severity >= 4) ? 'bad' : doc.risks.length || doc.issues.length ? 'warn' : 'ok', value: `${doc.risks.length} risks · ${doc.issues.length} issues` },
+    { label: 'Risks & issues', tone: topRisk?.score >= 15 || doc.issues.some((x) => x.severity >= 4) ? 'bad' : doc.risks.length || doc.issues.length ? 'warn' : 'ok', value: `${plural(doc.risks.length, 'risk')} · ${plural(doc.issues.length, 'issue')}` },
     { label: 'Support', tone: t.ticketsOpen > 5 ? 'warn' : 'ok', value: `${t.ticketsOpen} open tickets` },
     ...(bf.rag ? [bf.rag] : []),
   ];
