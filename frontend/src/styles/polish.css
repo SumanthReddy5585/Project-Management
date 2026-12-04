@@ -1,0 +1,100 @@
+/* polish.css — the last style layer: one set of sizes, type and alignment rules for the whole app,
+   so screens built at different times line up the same way. Loaded after every other stylesheet. */
+
+:root {
+  --ctl-h: 36px;      /* default control height: inputs, selects, buttons */
+  --ctl-h-sm: 32px;   /* compact controls: filter bars, toolbars */
+  --head-ink: #475569;
+}
+
+/* ---------- type ---------- */
+body { font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.table td, .table th, .rp-kpi, .db-stat, .ts-sum-main .val, .pl-cell, .num { font-variant-numeric: tabular-nums; }
+h1, .h1, .page-title { letter-spacing: -0.02em; }
+.page-head h1, .page-header h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 0.2rem; }
+
+/* ---------- controls: one height per size so filter bars line up ---------- */
+.form-control, .form-select { min-height: var(--ctl-h); }
+.form-control-sm, .form-select-sm { min-height: var(--ctl-h-sm); height: var(--ctl-h-sm); padding-top: 0.25rem; padding-bottom: 0.25rem; }
+textarea.form-control, textarea.form-control-sm { height: auto; }
+.btn { min-height: var(--ctl-h); }
+.btn-sm { min-height: var(--ctl-h-sm); }
+.btn-link { min-height: 0; }
+.btn-icon { min-width: var(--ctl-h); padding-left: 0; padding-right: 0; }
+.btn-icon.btn-sm { min-width: var(--ctl-h-sm); min-height: var(--ctl-h-sm); }
+.btn.btn-ghost.btn-icon.btn-sm { min-height: 28px; min-width: 28px; }
+.segmented { min-height: var(--ctl-h-sm); align-items: stretch; padding: 2px; }
+.segmented button { min-height: 26px; display: inline-flex; align-items: center; gap: 0.35rem; }
+.filters, .qd-filters, .kb-filters, .tm-filters { align-items: center; }
+.input-icon, .search-box { display: flex; align-items: center; }
+
+/* ---------- tables: the same header everywhere ---------- */
+.table > thead th {
+  font-size: 0.7rem; font-weight: 600; color: var(--head-ink); text-transform: uppercase; letter-spacing: 0.05em;
+  background: #f8fafc; white-space: nowrap; vertical-align: middle; border-bottom: 1px solid var(--line);
+}
+.table > tbody td { vertical-align: middle; }
+.table > tbody tr:last-child td { border-bottom: 0; }
+
+/* ---------- avatars: readable initials, no clipped letters in stacks ---------- */
+.avatar { width: 26px; height: 26px; font-size: 0.625rem; letter-spacing: 0; line-height: 1; flex: none; }
+.avatar.sm { width: 22px; height: 22px; font-size: 0.55rem; }
+.avatar.lg { width: 36px; height: 36px; font-size: 0.78rem; }
+.avatar-stack { align-items: center; }
+.avatar-stack .avatar { margin-left: -4px; border: 2px solid #fff; }
+.avatar-stack .avatar:first-child { margin-left: 0; }
+.avatar-stack button { padding: 0; border: 0; background: none; border-radius: 50%; }
+.avatar-stack button + button { margin-left: -4px; }
+.avatar-stack button .avatar { margin-left: 0; }
+
+/* ---------- pills: one shape ---------- */
+.pill { display: inline-flex; align-items: center; gap: 0.3rem; height: 22px; padding: 0 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600; line-height: 1; white-space: nowrap; vertical-align: middle; }
+
+/* ---------- side navigation counters ---------- */
+.sidebar a.nav-item .count, .side .nav-item .count, .j-side .nav-item .count { background: #e0e7ff; color: #3730a3; border: 0; font-weight: 700; font-size: 0.68rem; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; }
+
+.sidebar a.nav-item .count.hot, .side .nav-item .count.hot, .j-side .nav-item .count.hot { background: #fee2e2; color: #b91c1c; }
+
+/* ---------- board: plain column headers (no outlined labels) ---------- */
+.board-col h3 { align-items: center; }
+.board-col h3 .pill { border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0; height: auto; font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
+
+/* ---------- task list date cells: show "30 Nov 2026", the picker opens on click ---------- */
+.date-cell { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; width: 100%; min-height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 0.2rem 0.4rem; font-size: 0.82rem; color: var(--ink); text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.date-cell:not(:disabled):hover { border-color: var(--line-strong); background: #fff; }
+.date-cell:not(:disabled):hover .ic { opacity: 1; }
+.date-cell .ic { opacity: 0; color: var(--muted); flex: none; transition: opacity .15s; }
+.date-cell.late { color: var(--red-ink, #b91c1c); font-weight: 600; }
+.date-cell .empty { color: var(--muted); }
+.date-cell:disabled { cursor: default; }
+
+/* ---------- reports toolbar: period sits next to the download buttons ---------- */
+.rp-period { justify-content: flex-end; }
+.rp-plabel { min-width: 0; }
+
+/* ---------- cards and page rhythm ---------- */
+.card, .db-card, .rp-doc, .tk, .qd-card { border-radius: 12px; }
+.locked-panel { max-width: 560px; margin: 2.5rem auto; text-align: center; }
+.locked-panel p { color: var(--ink-soft); }
+
+/* ---------- focus: visible but quiet ---------- */
+:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+.form-control:focus, .form-select:focus { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18); border-color: #6366f1; }
+
+/* ---------- in-table pickers: quiet until hovered ---------- */
+select.cell-select { -webkit-appearance: none; appearance: none; background-image: none; padding-right: 1.4rem; }
+select.cell-select:not(:disabled):hover, select.cell-select:focus {
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+  background-repeat: no-repeat; background-position: right 0.4rem center; background-size: 10px 10px;
+}
+
+/* ---------- ids and keys (#12, LMS-3): same baseline as the text beside them ---------- */
+.qd-meta { align-items: center; }
+.qd-meta .mono, .mono { line-height: inherit; vertical-align: baseline; }
+.qd-meta .mono { font-size: 0.75rem; font-weight: 600; }
+
+/* ---------- plan summary strip: labels on one line, values on the next ---------- */
+.pb-summary { align-items: flex-start; }
+.pb-sum-item .date-cell { padding: 0; min-height: 0; font-size: 1.15rem; font-weight: 700; justify-content: flex-start; gap: 0.4rem; }
+.pb-sum-item .date-cell:not(:disabled):hover { background: transparent; border-color: transparent; text-decoration: underline dotted; }
+.pb-table .c-owner { width: 170px; }

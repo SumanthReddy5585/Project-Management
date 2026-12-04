@@ -3,6 +3,7 @@
 // permission-checked APIs. Nothing sensitive travels on the stream itself.
 // Single-instance deployments only; for several instances, back this with Postgres LISTEN/NOTIFY.
 import { EventEmitter } from 'node:events';
+import { currentClientId } from '../lib/requestContext.js';
 
 const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -12,7 +13,7 @@ bus.setMaxListeners(0);
  *          internal?:boolean, userIds?:string[], assigneeId?:string|null, requesterId?:string|null, actorId?:string}} evt
  */
 export function publish(evt) {
-  try { bus.emit('evt', { ...evt, at: Date.now() }); } catch { /* a broken listener must never break a request */ }
+  try { bus.emit('evt', { clientId: currentClientId(), ...evt, at: Date.now() }); } catch { /* a broken listener must never break a request */ }
 }
 
 export function subscribe(fn) {

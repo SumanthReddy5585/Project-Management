@@ -94,6 +94,7 @@ describe('2–3. manager creates a project from a template', () => {
       teamMemberIds: [dev.userId, dev2.userId], plannedStart: plus(-10), plannedFinish: plus(110), status: 'ACTIVE', customerVisible: true, budgetAmount: 50000, budgetCurrency: 'USD', billingEnabled: true, hourlyRate: 100 });
     // work starts on an approved plan (the plan approval flow itself is covered in projects-people)
     await prisma.project.update({ where: { id: project.id }, data: { planApprovedAt: new Date() } });
+    await prisma.sprint.create({ data: { projectId: project.id, number: 1, name: 'Sprint 1', startDate: new Date(`${plus(-10)}T00:00:00Z`), endDate: new Date(`${plus(110)}T00:00:00Z`) } });
     const d = await mgr.get(`/api/projects/${project.id}`);
     expect(d.phases).toHaveLength(10);
     expect(d.phases[0].name).toMatch(/Initiation/);

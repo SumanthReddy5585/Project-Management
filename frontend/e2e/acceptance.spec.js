@@ -62,7 +62,7 @@ test.describe.serial('manager → client → request workflow', () => {
     // milestones are kept apart from the task plan: a name and a date
     await expect(page.locator('.pb-add').getByRole('button', { name: /Milestone/ })).toHaveCount(0);
     await page.getByLabel('New milestone name').fill('Onboarding finished');
-    const projStart = await page.getByLabel(/Project start date/).inputValue();
+    const projStart = await page.getByRole('button', { name: /Change Project start date/ }).getAttribute('data-value');
     const msIso = (() => { const d = new Date(`${projStart}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 21); return d.toISOString().slice(0, 10); })();
     await page.getByLabel('New milestone date').fill(msIso);
     await page.getByRole('button', { name: 'Add milestone' }).click();
@@ -115,6 +115,11 @@ test.describe.serial('manager → client → request workflow', () => {
     await page.reload();
     await expect(page.locator('.locked-bar')).toContainText('Plan approved on');
     await expect(page.locator('.status-banner')).toContainText('On schedule');
+    // approval alone does not open the work: the project manager creates the sprints first
+    await expect(page.locator('nav.proj-tabs .tab-locked', { hasText: 'Tasks' })).toBeVisible();
+    await page.locator('#sprints').getByRole('button', { name: 'Create sprints for the project' }).click();
+    await expect(page.getByText(/sprints created/)).toBeVisible();
+    await expect(page.locator('nav.proj-tabs .tab-locked', { hasText: 'Tasks' })).toHaveCount(0);
 
     // one task shared with the client and one team-only task, added with quick-add
     await projectTab(page, /^Team/);
@@ -256,6 +261,9 @@ test.describe('changing task dates in the table', () => {
   const ddmmyyyy = (iso) => `${iso.slice(8, 10)}${iso.slice(5, 7)}${iso.slice(0, 4)}`;
   const toDay = async (input) => { await input.focus(); for (let k = 0; k < 4; k++) await input.press('ArrowLeft'); }; // start at the day part
   const typeDate = async (page, input, iso) => { await toDay(input); await page.keyboard.type(ddmmyyyy(iso), { delay: 60 }); };
+  // Date cells show the date as text; a click turns them into a date field.
+  const dateOf = (page, label) => page.getByRole('button', { name: `Change ${label}` }).getAttribute('data-value');
+  const openDate = async (page, label) => { await page.getByRole('button', { name: `Change ${label}` }).click(); const i = page.getByLabel(label, { exact: true }); await expect(i).toBeVisible(); return i; };
 
   test('typing a date saves it once, keeps lengths, moves dependents automatically and never saves half-typed dates', async ({ page }) => {
     const calls = [];
@@ -266,44 +274,45 @@ test.describe('changing task dates in the table', () => {
     await projectTab(page, 'List');
 
     // 1. Type a new due date digit by digit: exactly one save, with the full date.
-    const due = page.getByLabel('Due date of Push notifications');
-    const oldDue = await due.inputValue();
+    const oldDue = await dateOf(page, 'Due date of Push notifications');
     const newDue = shift(oldDue, 3);
+    const due = await openDate(page, 'Due date of Push notifications');
     await typeDate(page, due, newDue);
     await due.press('Tab');
     await expect(page.getByText(/^Push notifications: (dates saved|.*moved)/)).toBeVisible();
     expect(calls.length).toBe(1);
     expect(calls[0]).toMatchObject({ plannedFinish: newDue });
     await page.reload();
-    await expect(page.getByLabel('Due date of Push notifications')).toHaveValue(newDue);
+    await expect.poll(() => dateOf(page, 'Due date of Push notifications')).toBe(newDue);
 
     // 2. A half-typed date is never saved and the old value comes back.
     calls.length = 0;
-    const d2 = page.getByLabel('Due date of Push notifications');
+    const d2 = await openDate(page, 'Due date of Push notifications');
     await toDay(d2); await d2.press('Backspace'); // clears the day: the browser now reports the date as incomplete
-    await d2.press('Tab');
-    await expect(d2).toHaveValue(newDue);
+    await d2.press('Tab'); await d2.blur();
+    await expect.poll(() => dateOf(page, 'Due date of Push notifications')).toBe(newDue);
     expect(calls.length).toBe(0);
 
     // 3. A due date before the start is refused with a clear message; nothing changes.
-    const start = await page.getByLabel('Start of Push notifications').inputValue();
-    await typeDate(page, d2, shift(start, -2));
-    await d2.press('Tab');
+    const start = await dateOf(page, 'Start of Push notifications');
+    const d3 = await openDate(page, 'Due date of Push notifications');
+    await typeDate(page, d3, shift(start, -2));
+    await d3.press('Tab'); await d3.blur();
     await expect(page.getByText(/can't be before the start date/)).toBeVisible();
-    await expect(d2).toHaveValue(newDue);
+    await expect.poll(() => dateOf(page, 'Due date of Push notifications')).toBe(newDue);
 
     // 4. Moving the start of a task that others depend on: the due date keeps the length and everything that waits for it moves automatically.
-    const pay = page.getByLabel('Start of Payments & transfers API');
-    const payStart = await pay.inputValue(); const payDue = await page.getByLabel('Due date of Payments & transfers API').inputValue();
-    const pen = await page.getByLabel('Start of Security penetration test').inputValue();
+    const payStart = await dateOf(page, 'Start of Payments & transfers API'); const payDue = await dateOf(page, 'Due date of Payments & transfers API');
+    const pen = await dateOf(page, 'Start of Security penetration test');
+    const pay = await openDate(page, 'Start of Payments & transfers API');
     await typeDate(page, pay, shift(payStart, 7));
     await pay.press('Tab');
     await expect(page.getByText(/Payments & transfers API: due date moved to .*wait.* for it moved later/)).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.reload();
-    expect(await page.getByLabel('Start of Payments & transfers API').inputValue()).toBe(shift(payStart, 7));
-    expect(await page.getByLabel('Due date of Payments & transfers API').inputValue()).toBe(shift(payDue, 7)); // same weekday, same length
-    expect(await page.getByLabel('Start of Security penetration test').inputValue() > pen).toBe(true);
+    await expect.poll(() => dateOf(page, 'Start of Payments & transfers API')).toBe(shift(payStart, 7));
+    expect(await dateOf(page, 'Due date of Payments & transfers API')).toBe(shift(payDue, 7)); // same weekday, same length
+    expect((await dateOf(page, 'Start of Security penetration test')) > pen).toBe(true);
 
     // 5. The Plan tab now reports the moved work against the approved plan.
     await projectTab(page, 'Plan vs original');

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { APP_NAME, BrandLogo } from '../components/Layout.jsx';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../auth/AuthContext.jsx';
+import { useAuth, LAST_USER } from '../auth/AuthContext.jsx';
 import { get, post } from '../api/client.js';
 import { ErrorBox, Field, Notice, fieldErrors, Loading } from '../components/ui.jsx';
 
@@ -20,14 +20,18 @@ function Shell({ children }) {
 export function Login() {
   const { me, login } = useAuth();
   const [params] = useSearchParams();
-  const nav = useNavigate();
+  // the person signed in before on this browser (read once, before this sign-in overwrites it)
+  const [previous] = useState(() => { try { return localStorage.getItem(LAST_USER); } catch { return null; } });
   const [f, setF] = useState({ email: '', password: '' });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
-  if (me) return <Navigate to={params.get('next')?.startsWith('/') ? params.get('next') : '/'} replace />;
+  // Land on the dashboard; only the same person whose session ran out goes back to the page they were on.
+  const next = params.get('next');
+  const target = (u) => (next?.startsWith('/') && !next.startsWith('//') && (!previous || previous === u?.user?.id) ? next : '/');
+  if (me) return <Navigate to={target(me)} replace />;
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    try { await login(f.email, f.password); nav(params.get('next')?.startsWith('/') ? params.get('next') : '/'); } catch (x) { setErr(x); } finally { setBusy(false); }
+    try { await login(f.email, f.password); } catch (x) { setErr(x); setBusy(false); }
   };
   return (
     <Shell>

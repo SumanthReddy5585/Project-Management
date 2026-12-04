@@ -45,7 +45,7 @@ export default function MyTasks() {
   );
   return (
     <>
-      <div className="page-header"><div><h1 className="h-page">Assigned to me</h1><div className="sub">Your open tasks, project by project. Tasks appear once their project's plan is approved.</div></div></div>
+      <div className="page-header"><div><h1 className="h-page">Assigned to me</h1><div className="sub">Your open tasks, project by project. Tasks appear once their project's plan is approved and its sprints are created.</div></div></div>
       <div className="filters">
         <Segmented label="Group by" value={by} onChange={setBy} options={[['project', 'By project'], ['due', 'By due date']]} />
         <input className="form-control form-control-sm" style={{ maxWidth: 260 }} placeholder="Filter tasks or projects" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter tasks" />

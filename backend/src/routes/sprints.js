@@ -16,7 +16,7 @@ const r = Router({ mergeParams: true });
 
 async function load(req, write = false) {
   const access = await projectAccess(req.auth, req.params.projectId);
-  access.require(write ? 'work.editAny' : 'project.viewInternal');
+  access.require(write ? 'sprint.manage' : 'project.viewInternal');
   if (write && READ_ONLY_PROJECT.has(access.project.status)) throw conflict(`${access.project.status.toLowerCase()} projects are read-only`);
   return access;
 }
@@ -40,14 +40,17 @@ async function list(projectId) {
 r.get('/sprints', async (req, res) => {
   const a = await load(req);
   const unplanned = await prisma.workItem.count({ where: { projectId: a.project.id, sprintId: null, type: { in: ['TASK', 'SUBTASK'] }, status: { notIn: ['CANCELLED', 'DONE'] } } });
-  res.json({ data: await list(a.project.id), unplanned, canManage: a.can('work.editAny') && !READ_ONLY_PROJECT.has(a.project.status), planApproved: Boolean(a.project.planApprovedAt) });
+  res.json({ data: await list(a.project.id), unplanned, canManage: a.can('sprint.manage') && !READ_ONLY_PROJECT.has(a.project.status), planApproved: Boolean(a.project.planApprovedAt) });
 });
 
 const body = z.object({ name: z.string().trim().min(1).max(80).optional(), goal: z.string().trim().max(500).nullable().optional(), startDate: dateOnly, endDate: dateOnly });
 const nextNumber = async (tx, projectId) => ((await tx.sprint.aggregate({ where: { projectId }, _max: { number: true } }))._max.number ?? 0) + 1;
 
+const needApproved = (a) => { if (!a.project.planApprovedAt) throw badRequest('Sprints are created once the project director approves the plan'); };
+
 r.post('/sprints', async (req, res) => {
   const a = await load(req, true);
+  needApproved(a);
   const b = parse(body, req.body);
   if (b.endDate < b.startDate) throw badRequest('A sprint cannot end before it starts');
   const s = await prisma.$transaction(async (tx) => {
@@ -63,6 +66,7 @@ r.post('/sprints', async (req, res) => {
 /** Create back-to-back sprints of the chosen length from the project start (or after the last sprint) to the planned finish. */
 r.post('/sprints/generate', async (req, res) => {
   const a = await load(req, true);
+  needApproved(a);
   const { weeks, assign } = parse(z.object({ weeks: z.number().int().min(1).max(6).default(2), assign: z.boolean().default(true) }), req.body ?? {});
   const p = a.project;
   const created = await prisma.$transaction(async (tx) => {
@@ -209,7 +213,7 @@ r.get('/sprints/:sprintId/review', async (req, res) => {
     tasks, pending: counted.filter((t) => !t.done).length,
     carriedOver: carried.filter((c) => cw.has(c.id)).map((c) => ({ ...c, number: cw.get(c.id).number, title: cw.get(c.id).title, statusNow: cw.get(c.id).status })),
     nextSprints: later.filter((x) => fmtDate(x.startDate) >= fmtDate(s.startDate)).map((x) => out(x)),
-    canManage: a.can('work.editAny') && !READ_ONLY_PROJECT.has(a.project.status),
+    canManage: a.can('sprint.manage') && !READ_ONLY_PROJECT.has(a.project.status),
   });
 });
 

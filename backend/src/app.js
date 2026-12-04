@@ -1,4 +1,5 @@
 import express from 'express';
+import { requestContext } from './lib/requestContext.js';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -41,7 +42,7 @@ export function createApp() {
     upgradeInsecureRequests: config.cookieSecure ? [] : null } }, strictTransportSecurity: config.cookieSecure });
   const isApi = (p) => p.startsWith('/api') || p === '/health' || p === '/ready';
   app.use((req, res, next) => (isApi(req.path) ? apiHeaders : webHeaders)(req, res, next));
-  app.use(cors({ origin: config.corsOrigins, credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Request-Id'], maxAge: 600 }));
+  app.use(cors({ origin: config.corsOrigins, credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Request-Id', 'X-Client-Id'], maxAge: 600 }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
 
@@ -51,6 +52,7 @@ export function createApp() {
   });
 
   const api = express.Router();
+  api.use(requestContext);
   api.use(loadSession);
   api.use(csrfGuard);
   api.use('/auth', authRoutes);

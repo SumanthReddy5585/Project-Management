@@ -164,6 +164,7 @@ async function projectDetail(req, access) {
     p.customerCompanyId ? prisma.customerCompany.findUnique({ where: { id: p.customerCompanyId } }) : null,
     access.internal ? loadCalendar(prisma, p.calendarId, p.organizationId) : null,
   ]);
+  const activeIds = new Set((await prisma.membership.findMany({ where: { organizationId: p.organizationId, userId: { in: members.map((m) => m.userId) }, status: 'ACTIVE' }, select: { userId: true } })).map((x) => x.userId));
   const today = new Date().toISOString().slice(0, 10);
   const visible = access.isCustomer ? items.filter((i) => i.customerVisible) : items;
   const open = visible.filter((i) => !['DONE', 'CANCELLED'].includes(i.status));
@@ -181,11 +182,11 @@ async function projectDetail(req, access) {
     ...(() => { const live = items.filter((i) => i.status !== 'CANCELLED' && i.type !== 'MODULE');
       const st = live.map((i) => i.plannedStart || i.plannedFinish).filter(Boolean).sort(); const fi = live.map((i) => i.plannedFinish || i.plannedStart).filter(Boolean).sort();
       return { workStart: st[0] ?? null, workFinish: fi.at(-1) ?? null }; })(),
-    members: members.map((m) => ({ ...S.publicUser(m.user), role: m.role, title: m.user.title, ...(access.internal && { email: m.user.email, department: m.user.department, allocationPct: m.allocationPct }) })),
+    members: members.map((m) => ({ ...S.publicUser(m.user), role: m.role, title: m.user.title, active: activeIds.has(m.userId), ...(access.internal && { email: m.user.email, department: m.user.department, allocationPct: m.allocationPct }) })),
     counts: { items: visible.length, open: open.length, overdue: open.filter((i) => i.plannedFinish && i.plannedFinish < today).length,
       ...(access.internal && { blocked: open.filter((i) => i.status === 'BLOCKED').length }) },
     readOnly: READ_ONLY_PROJECT.has(p.status),
-    ...(access.internal && { planApprovedAt: p.planApprovedAt, planSubmittedAt: p.planSubmittedAt, schedule: sched }),
+    ...(access.internal && { planApprovedAt: p.planApprovedAt, planSubmittedAt: p.planSubmittedAt, schedule: sched, sprintCount: await prisma.sprint.count({ where: { projectId: p.id } }) }),
   });
 }
 

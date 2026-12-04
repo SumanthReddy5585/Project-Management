@@ -12,7 +12,14 @@ const BASE = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + ((3 - 
 vi.useFakeTimers({ toFake: ['Date'], now: BASE });
 const plus = (n) => { const d = new Date(BASE); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const today = plus(0);
-const approve = (id) => prisma.project.update({ where: { id }, data: { planApprovedAt: new Date() } });
+/** Approve a plan directly; with sprints the team can start work right away (work starts once both exist). */
+const approve = async (id, withSprints = true) => {
+  const p = await prisma.project.update({ where: { id }, data: { planApprovedAt: new Date() } });
+  if (withSprints && !(await prisma.sprint.count({ where: { projectId: id } }))) {
+    await prisma.sprint.create({ data: { projectId: id, number: 1, name: 'Sprint 1', startDate: p.plannedStart, endDate: p.plannedFinish ?? p.plannedStart } });
+  }
+  return p;
+};
 
 beforeAll(async () => {
   await resetDb();
@@ -478,9 +485,18 @@ describe('until the plan is approved, and deleting a project', () => {
     expect(msg.error.message).toMatch(/plan is approved/);
     await expectStatus(pm.post(`/api/projects/${L.id}/work-items/bulk`, { ids: [t.id], patch: { status: 'DONE' } }), 400);
     await expectStatus(pm.post(`/api/projects/${L.id}/status`, { status: 'ACTIVE', version: (await pm.get(`/api/projects/${L.id}`)).version }), 400);
-    await approve(L.id);
+    await approve(L.id, false);
     await pm.post(`/api/projects/${L.id}/status`, { status: 'ACTIVE', version: (await pm.get(`/api/projects/${L.id}`)).version });
-    const cur = (await pm.get(`/api/projects/${L.id}/work-items?all=true`)).data.find((i) => i.id === t.id);
+    let cur = (await pm.get(`/api/projects/${L.id}/work-items?all=true`)).data.find((i) => i.id === t.id);
+    // approved, but no sprints yet: work and time stay closed until the project manager creates them
+    const m2 = await expectStatus(dev.patch(`/api/projects/${L.id}/work-items/${t.id}`, { status: 'IN_PROGRESS', version: cur.version }), 400);
+    expect(m2.error.message).toMatch(/creates the sprints/);
+    expect((await expectStatus(dev.put('/api/time/cell', { projectId: L.id, workItemId: t.id, date: today, hours: 1 }), 400)).error.message).toMatch(/sprints/);
+    expect((await pm.get(`/api/projects/${L.id}`)).sprintCount).toBe(0);
+    await expectStatus(dev.post(`/api/projects/${L.id}/sprints/generate`, { weeks: 2 }), 403); // project manager and above only
+    await pm.post(`/api/projects/${L.id}/sprints/generate`, { weeks: 2 });
+    expect((await pm.get(`/api/projects/${L.id}`)).sprintCount).toBeGreaterThan(0);
+    cur = (await pm.get(`/api/projects/${L.id}/work-items?all=true`)).data.find((i) => i.id === t.id);
     await dev.patch(`/api/projects/${L.id}/work-items/${t.id}`, { status: 'IN_PROGRESS', version: cur.version });
   });
   it('lets only an administrator delete a project, after typing its code, including its locked original plan', async () => {
@@ -504,6 +520,9 @@ describe('sprints and the weekly timesheet grid', () => {
     t1 = (await pm.post(url, { title: 'Design', durationDays: 3, assigneeId: dev.userId, estimateHours: 12 })).item;
     t2 = (await pm.post(url, { title: 'Build', durationDays: 10, after: [t1.id], assigneeId: dev.userId })).item;
     sub = (await pm.post(url, { type: 'SUBTASK', parentId: t2.id, title: 'API', durationDays: 2 })).item;
+    // sprints are created after the director approves the plan, by the project manager or above
+    expect((await expectStatus(pm.post(`/api/projects/${S.id}/sprints/generate`, { weeks: 2 }), 400)).error.message).toMatch(/approves the plan/);
+    await approve(S.id, false);
     await expectStatus(dev.post(`/api/projects/${S.id}/sprints/generate`, { weeks: 2 }), 403);
     const g = await pm.post(`/api/projects/${S.id}/sprints/generate`, { weeks: 2 });
     expect(g.created).toBeGreaterThanOrEqual(3);
@@ -532,7 +551,6 @@ describe('sprints and the weekly timesheet grid', () => {
   });
   it('starts a sprint only on an approved plan, one at a time, and completes it only after unfinished work has moved on', async () => {
     const list = (await pm.get(`/api/projects/${S.id}/sprints`)).data;
-    await expectStatus(pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`), 400); // plan not approved
     await approve(S.id);
     await prisma.project.update({ where: { id: S.id }, data: { status: 'ACTIVE' } });
     await pm.post(`/api/projects/${S.id}/sprints/${list[0].id}/start`);
@@ -588,6 +606,7 @@ describe('sprints and the weekly timesheet grid', () => {
     const me = await pm.get('/api/auth/me');
     const P = await pm.post('/api/projects', { name: 'Running late', code: 'RUN', managerId: me.user.id, plannedStart: plus(-21), plannedFinish: plus(30), team: [{ userId: dev.userId, role: 'MEMBER' }] });
     const old = (await pm.post(`/api/projects/${P.id}/plan-items`, { title: 'Old work', durationDays: 3, assigneeId: dev.userId })).item;
+    await approve(P.id, false);
     const g = await pm.post(`/api/projects/${P.id}/sprints/generate`, { weeks: 2 });
     expect(g.data[0].startDate <= plus(0)).toBe(true);
     expect(g.data[0].startDate > plus(-7)).toBe(true); // no sprints in the past

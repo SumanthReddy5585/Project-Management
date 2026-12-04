@@ -1,6 +1,7 @@
 // Realtime: one EventSource per tab, shared by every screen. Screens subscribe with useLive() and
 // silently re-fetch what changed. The stream carries only ids; data always comes from the normal API.
 import { useEffect, useRef, useState } from 'react';
+import { TAB_ID } from '../api/client.js';
 
 const listeners = new Set();
 const statusListeners = new Set();
@@ -12,7 +13,7 @@ function setStatus(s) { status = s; statusListeners.forEach((f) => f(s)); }
 
 export function connectLive() {
   if (es || typeof EventSource === 'undefined') return;
-  es = new EventSource('/api/events', { withCredentials: true });
+  es = new EventSource(`/api/events?client=${TAB_ID}`, { withCredentials: true });
   es.addEventListener('hello', () => setStatus('on'));
   es.onopen = () => setStatus('on');
   es.onmessage = (m) => { try { const evt = JSON.parse(m.data); listeners.forEach((f) => f(evt)); } catch { /* ignore malformed */ } };

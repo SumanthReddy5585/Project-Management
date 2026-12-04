@@ -26,7 +26,7 @@ export default function ProjectWorkspace() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const can = (cap) => projectCan(me, p.role, cap) && (!p.readOnly || ['project.view', 'project.viewInternal', 'register.view', 'export.csv'].includes(cap));
   const people = p.members.filter((m) => m.role !== 'VIEWER');
-  const assignable = p.members.filter((m) => ['MANAGER', 'MEMBER'].includes(m.role));
+  const assignable = p.members.filter((m) => ['MANAGER', 'MEMBER'].includes(m.role) && m.active !== false);
   const itemId = params.get('item');
   const openItem = (id) => setParams((prev) => { const n = new URLSearchParams(prev); if (id) n.set('item', id); else n.delete('item'); return n; });
   const base = `/projects/${p.id}`;
@@ -57,7 +57,7 @@ export default function ProjectWorkspace() {
       </div>
       <ProjectTabs base={base} p={p} can={can} isCustomer={isCustomer} />
       {p.readOnly && <Notice tone="warn">This project is {labelize(p.status).toLowerCase()}. You can look around but not make changes.</Notice>}
-      {planLocked(p, isCustomer) && LOCKED.has(location.pathname.slice(base.length + 1).split('/')[0]) ? <LockedUntilApproved project={p} /> : <Outlet />}
+      {lockedHere(p, isCustomer, location.pathname.slice(base.length + 1).split('/')[0]) ? <LockedUntilApproved project={p} can={can} /> : <Outlet />}
       <WorkItemDrawer itemId={itemId} onClose={() => openItem(null)} />
     </Ctx.Provider>
   );
@@ -67,7 +67,11 @@ export default function ProjectWorkspace() {
 export const TASK_VIEWS = [['list', 'List', Table2], ['timeline', 'Timeline', GanttChart], ['board', 'Board', Columns3], ['calendar', 'Calendar', CalendarDays]];
 /** Until the director approves the plan, only the set-up parts of a project are open. */
 export const planLocked = (p, isCustomer) => !isCustomer && !p.planApprovedAt && !['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(p.status);
+/** After approval the task views stay closed until the project manager creates the sprints. */
+export const sprintsLocked = (p, isCustomer) => !isCustomer && Boolean(p.planApprovedAt) && !p.sprintCount && !['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(p.status);
 const LOCKED = new Set(['list', 'timeline', 'board', 'calendar', 'tasks', 'report']);
+const SPRINT_LOCKED = new Set(['list', 'timeline', 'board', 'calendar', 'tasks']);
+const lockedHere = (p, isCustomer, sub) => (planLocked(p, isCustomer) && LOCKED.has(sub)) || (sprintsLocked(p, isCustomer) && SPRINT_LOCKED.has(sub));
 
 /** Project navigation: the main views as tabs, the rest under "More". */
 function ProjectTabs({ base, p, can, isCustomer }) {
@@ -82,6 +86,7 @@ function ProjectTabs({ base, p, can, isCustomer }) {
     return () => document.removeEventListener('mousedown', off);
   }, [open]);
   const locked = planLocked(p, isCustomer);
+  const sLocked = sprintsLocked(p, isCustomer);
   const path = (to) => (to ? `${base}/${to}` : base);
   const sub = loc.pathname.slice(base.length + 1).split('/')[0];
   const inTasks = TASK_VIEWS.some(([k]) => k === sub) || sub === 'tasks';
@@ -91,38 +96,50 @@ function ProjectTabs({ base, p, can, isCustomer }) {
   const more = isCustomer ? [] : [['files', 'Files', FolderOpen], ['updates', 'Updates', MessagesSquare], ...(can('register.view') ? [['risks', 'Risks & issues', ShieldAlert]] : []),
     ['team', `Team (${p.members.filter((m) => m.role !== 'CUSTOMER').length})`, Users], ['activity', 'Activity', History], ['report', 'One-page status report', FileText]];
   const inMore = more.find(([to]) => to && loc.pathname.startsWith(path(to)));
-  const lockTip = 'Opens once the project director approves the plan';
+  const lockTip = sLocked ? 'Opens once the project manager creates the sprints' : 'Opens once the project director approves the plan';
+  const isLockedTab = (to) => (locked && LOCKED.has(to)) || (sLocked && SPRINT_LOCKED.has(to));
   return (
     <>
       <nav className="proj-tabs tabs no-print" aria-label="Project sections">
         {main.map(([to, label, Icon]) => {
-          const isLocked = locked && LOCKED.has(to);
-          if (isLocked) return <span key={to} className="tab-locked" title={lockTip} aria-disabled="true"><Icon size={16} aria-hidden="true" />{label}<Lock size={12} className="ms-1" aria-label="Locked until the plan is approved" /></span>;
+          if (isLockedTab(to)) return <span key={to} className="tab-locked" title={lockTip} aria-disabled="true"><Icon size={16} aria-hidden="true" />{label}<Lock size={12} className="ms-1" aria-label={lockTip} /></span>;
           const active = !isCustomer && to === 'list' ? inTasks : undefined;
           return <NavLink key={to} to={path(to)} end={!to} className={active === undefined ? undefined : () => (active ? 'active' : '')}><Icon size={16} aria-hidden="true" />{label}</NavLink>;
         })}
         {more.length > 0 && <span className="more-wrap" ref={ref}>
           <button type="button" className={inMore ? 'active' : ''} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)} style={inMore ? { color: 'var(--brand)', borderBottomColor: 'var(--brand)' } : undefined}>
             {inMore ? inMore[1] : 'More'}<ChevronDown size={14} /></button>
-          {open && <div className="menu-pop" role="menu" style={{ position: 'fixed', marginTop: 4 }}>{more.map(([to, label, Icon]) => (locked && LOCKED.has(to)
+          {open && <div className="menu-pop" role="menu" style={{ position: 'fixed', marginTop: 4 }}>{more.map(([to, label, Icon]) => (isLockedTab(to)
             ? <span key={to} role="menuitem" aria-disabled="true" className="menu-locked" title={lockTip}><Icon size={16} />{label}<Lock size={12} className="ms-auto" /></span>
             : <Link key={to} role="menuitem" to={path(to)}><Icon size={16} />{label}</Link>))}</div>}
         </span>}
       </nav>
-      {!isCustomer && inTasks && !locked && <nav className="task-views no-print" aria-label="Task views">
+      {!isCustomer && inTasks && !locked && !sLocked && <nav className="task-views no-print" aria-label="Task views">
         {TASK_VIEWS.map(([k, label, Icon]) => <NavLink key={k} to={path(k)} className={({ isActive }) => (isActive || (k === 'list' && sub === 'tasks') ? 'on' : '')}><Icon size={15} aria-hidden="true" />{label}</NavLink>)}
       </nav>}
     </>
   );
 }
 
-/** Shown instead of a task view while the plan is not approved yet. */
-export function LockedUntilApproved({ project }) {
+/** Shown instead of a task view until work can start: the plan must be approved, then the sprints created. */
+export function LockedUntilApproved({ project, can }) {
+  if (project.planApprovedAt) {
+    const manages = can?.('sprint.manage');
+    return (
+      <div className="locked-panel">
+        <div className="ic"><Lock size={22} /></div>
+        <h2>Opens once the sprints are created</h2>
+        <p>The plan is approved. Task lists, the board, time logging and progress updates start when the project manager creates the sprints for this project.</p>
+        {manages ? <Link className="btn btn-primary" to={`/projects/${project.id}/plan#sprints`}>Create the sprints</Link>
+          : <p className="small text-muted mb-0">Ask your project manager to create them.</p>}
+      </div>
+    );
+  }
   return (
     <div className="locked-panel">
       <div className="ic"><Lock size={22} /></div>
       <h2>Opens once the plan is approved</h2>
-      <p>Task lists, the board, time logging and progress updates start when the project director approves the plan.
+      <p>Task lists, the board, time logging and progress updates start when the project director approves the plan and the project manager creates the sprints.
         {project.planSubmittedAt ? ' The plan has been sent for approval.' : ' Build the plan and send it to the director first.'}</p>
       <Link className="btn btn-primary" to={`/projects/${project.id}/plan`}>Go to the plan</Link>
     </div>

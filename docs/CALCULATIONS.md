@@ -60,6 +60,9 @@ The **weekly grid** (Time → My week) has one row per task and one column per d
 
 Sprints are time-boxes inside a project (`Sprint`: number, name, goal, start/end date, PLANNED → ACTIVE → COMPLETED). Each task or sub-task has at most one sprint (`WorkItem.sprintId`).
 
+- **Work gate** (`services/workGate.js`): work on a project opens only when (1) the director has approved the plan and (2) the project has at least one sprint. Until then task status/progress changes, new tasks and time entries are refused with a message naming the missing step, the Tasks/Board/Time tabs show as locked, and the project is left out of "My tasks", the dashboard and the timesheet. Completed projects are not gated.
+- **Who creates sprints**: permission `sprint.manage` — admin, director and manager (project role MANAGER/DIRECTOR). Sprints can only be created after the plan is approved.
+
 - **Create for the whole project** (`POST /sprints/generate`, 1–6 weeks): back-to-back sprints, Monday to Friday, from the project start (or from this week if the project is already under way) to the later of the planned project end and the latest task finish; at most 60. Then tasks are placed automatically.
 - **Automatic placement** (`POST /sprints/auto-assign`): each unfinished task without a sprint goes to the sprint containing its planned start (the weekend after a sprint still counts). Unfinished tasks that start before the first sprint go into the first sprint. Done and cancelled tasks are left alone.
 - **Moving a task** (`PUT /sprints/assign`) also moves its sub-tasks that were in the same sprint. Completed sprints cannot receive work.

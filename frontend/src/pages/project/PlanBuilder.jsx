@@ -142,7 +142,7 @@ export function PlanBuilder({ compact = false }) {
       ))}
       {canEdit && <AddStage onAdd={addStage} />}
       {!compact && sp.data && (canSprint || showSprint) && <PlanSprints sprints={sprints} info={sp.data} canManage={canSprint}
-        onChanged={() => { sp.reload({ silent: true }); plan.reload({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />}
+        onChanged={() => { sp.reload({ silent: true }); plan.reload({ silent: true }); reloadProject({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />}
       {!compact && <PlanMilestones rows={milestones} canEdit={canEdit} approved={d.approved} code={project.code} projectStart={d.projectStart} onAdd={add} onUpdate={update} onRemove={remove} />}
     </div>
   );
@@ -347,7 +347,7 @@ function Row({ r, flat, byId, people, canEdit, span, spanDays, code, onUpdate, o
         label={box ? `What ${code}-${r.number} and its sub-tasks wait for` : `What ${code}-${r.number} waits for`} emptyText={r.type === 'SUBTASK' ? 'With its task' : 'Project start'}
         onPick={({ ids }) => onUpdate(r, { after: ids })} /></td>
       <td className="c-date">
-        {fixing && editable ? <DateCell value={r.start} label={`Fixed start for ${code}-${r.number}`} onCommit={async (v) => { setFixing(false); await onUpdate(r, { fixedStart: v }, `${r.title} will not start before ${fmtDate(v)}`); }} />
+        {fixing && editable ? <DateCell startEditing value={r.start} label={`Fixed start for ${code}-${r.number}`} onCommit={async (v) => { setFixing(false); await onUpdate(r, { fixedStart: v }, `${r.title} will not start before ${fmtDate(v)}`); }} />
           : <span className="d-inline-flex align-items-center gap-1">
             <span className={r.fixedStart ? 'fw-semibold' : ''}>{r.start ? fmtDate(r.start) : '—'}</span>
             {r.fixedStart && !r.isParent && <span className="pb-pin" title={`Fixed: not before ${fmtDate(r.fixedStart)}`}><Pin size={12} /></span>}
@@ -455,12 +455,12 @@ function SprintPick({ value, sprints, disabled, label, onPick }) {
  */
 /** Sprints of an approved project, shown on the Plan tab: start, finish and plan them. */
 export function ProjectSprints() {
-  const { project } = useProject();
+  const { project, reload: reloadProject } = useProject();
   const sp = useLoad(() => get(`/projects/${project.id}/sprints`).catch(() => null), [project.id]);
   useLive((e) => e.type === 'work.changed' && e.projectId === project.id, () => sp.reload({ silent: true }), [project.id]);
   if (!sp.data || (!sp.data.canManage && !sp.data.data.length)) return null;
   return <PlanSprints sprints={sp.data.data} info={sp.data} canManage={sp.data.canManage}
-    onChanged={() => { sp.reload({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />;
+    onChanged={() => { sp.reload({ silent: true }); reloadProject({ silent: true }); emitLocal({ type: 'work.changed', projectId: project.id, self: true }); }} />;
 }
 
 function PlanSprints({ sprints, info, canManage, onChanged }) {
@@ -483,13 +483,15 @@ function PlanSprints({ sprints, info, canManage, onChanged }) {
     return run(() => post(base, { startDate: start, endDate: d.toISOString().slice(0, 10) }), (r) => `${r.name} added`);
   };
   return (
-    <section className="pb-sp-card" aria-label="Sprints">
+    <section className="pb-sp-card" id="sprints" aria-label="Sprints">
       <div className="pb-ms-head"><Zap size={16} className="text-primary" /><h3>Sprints</h3>
         <span className="text-muted small">Plan the work in short time-boxes. Pick a sprint for each task in its Sprint column (plan or task list); sub-tasks move with their task.</span></div>
       {sprints.length === 0 ? (
         <div className="pb-sp-empty">
-          <div><b>No sprints yet.</b> Create them for the whole project ({fmtDate(project.plannedStart)} → {fmtDate(project.plannedFinish)}) and the tasks are placed in the sprint their start date falls in. You can move any task afterwards.</div>
-          {canManage && <div className="d-flex gap-2 align-items-center flex-wrap mt-2">
+          {!info.planApproved
+            ? <div><b>No sprints yet.</b> Sprints are created once the project director approves the plan. The team starts work after the project manager creates them.</div>
+            : <div><b>Create the sprints to start the work.</b> The team can update tasks and log time once the sprints exist. Sprints cover the whole project ({fmtDate(project.plannedStart)} → {fmtDate(project.plannedFinish)}); each task goes into the sprint its start date falls in, and you can move any task afterwards.{!canManage && ' Only the project manager or director can create them.'}</div>}
+          {canManage && info.planApproved && <div className="d-flex gap-2 align-items-center flex-wrap mt-2">
             <select className="form-select form-select-sm" style={{ width: 'auto' }} value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} aria-label="Sprint length">{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}-week sprints</option>)}</select>
             <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => run(() => post(`${base}/generate`, { weeks, assign: true }), (r) => `${r.created} sprints created · ${r.assigned} tasks placed`)}><Zap size={14} /> Create sprints for the project</button>
           </div>}

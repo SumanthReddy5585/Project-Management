@@ -10,6 +10,7 @@ import { notify } from '../services/notify.js';
 import { loadSchedule, projectCalendar } from '../services/projectData.js';
 import { rollup } from '../domain/progress.js';
 import { normalizeProgress, READ_ONLY_PROJECT } from '../domain/workflow.js';
+import { workGate } from '../services/workGate.js';
 import { wouldCreateCycle, previewShift, scheduleConflicts, criticalPath } from '../domain/dependencies.js';
 import { toCsv } from '../lib/csv.js';
 import { resolveDateChange, DateRuleError } from '../domain/dates.js';
@@ -22,15 +23,19 @@ const PRIORITY = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 const today = () => toDate(new Date().toISOString().slice(0, 10));
 const writable = (access) => { if (READ_ONLY_PROJECT.has(access.project.status)) throw conflict(`${access.project.status.toLowerCase()} projects are read-only`); };
 /** Work starts (and is completed) only on an approved plan. */
-const LOCKED_MSG = 'Work can start once the project plan is approved by the project director.';
-const startable = (access, status, percent) => { if (!access.project.planApprovedAt && ((status && status !== 'TODO' && status !== 'CANCELLED') || (percent != null && percent > 0))) throw badRequest(LOCKED_MSG); };
+const startable = async (access, status, percent) => {
+  if (!((status && status !== 'TODO' && status !== 'CANCELLED') || (percent != null && percent > 0))) return;
+  const msg = await workGate(access.project); if (msg) throw badRequest(msg);
+};
 
 const PARENT_RULES = { MODULE: [null], TASK: [null, 'MODULE'], SUBTASK: ['TASK'], MILESTONE: [null, 'MODULE'] };
 
 async function validateAssignee(projectId, userId) {
   if (!userId) return;
-  const m = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } });
+  const m = await prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } }, include: { project: { select: { organizationId: true } } } });
   if (!m || !['MANAGER', 'MEMBER'].includes(m.role)) throw badRequest('Assignee must be a manager or member of this project');
+  const active = await prisma.membership.findFirst({ where: { organizationId: m.project.organizationId, userId, status: 'ACTIVE' } });
+  if (!active) throw badRequest('This person has been deactivated and cannot be given work');
 }
 
 function serializeList(items, access, code, roll, extras = {}) {
@@ -116,7 +121,7 @@ r.post('/work-items', async (req, res) => {
   if (b.plannedStart && b.plannedFinish && b.plannedFinish < b.plannedStart) throw badRequest('Planned finish must be on or after planned start');
   if (!access.can('work.editAny')) { delete b.customerVisible; if (b.assigneeId && b.assigneeId !== req.auth.userId) throw forbidden('Members can only assign new work to themselves'); }
   await validateAssignee(access.project.id, b.assigneeId);
-  startable(access, b.status, b.percentComplete);
+  await startable(access, b.status, b.percentComplete);
   const norm = normalizeProgress({ status: 'TODO', percentComplete: 0 }, { status: b.status, percentComplete: b.percentComplete }, today());
   const item = await prisma.$transaction(async (tx) => {
     const p = await tx.project.update({ where: { id: access.project.id }, data: { workItemSeq: { increment: 1 } }, select: { workItemSeq: true } });
@@ -186,7 +191,7 @@ r.patch('/work-items/:itemId', async (req, res) => {
   const as = 'actualStart' in b ? b.actualStart : fmtDate(it.actualStart); const af = 'actualFinish' in b ? b.actualFinish : fmtDate(it.actualFinish);
   if (as && af && af < as) throw badRequest('Actual finish must be on or after actual start');
   if ('assigneeId' in b) await validateAssignee(a.project.id, b.assigneeId);
-  startable(a, b.status, b.percentComplete);
+  await startable(a, b.status, b.percentComplete);
   const norm = (b.status || b.percentComplete != null) ? normalizeProgress(it, { status: b.status, percentComplete: b.percentComplete, actualStart: b.actualStart, actualFinish: b.actualFinish }, today()) : {};
   const data = { ...b, ...norm, version: { increment: 1 } };
   for (const k of ['plannedStart', 'plannedFinish', 'actualStart', 'actualFinish']) if (k in b) data[k] = toDate(b[k]);
@@ -286,7 +291,7 @@ r.post('/work-items/bulk', async (req, res) => {
   const { ids, patch } = parse(z.object({ ids: z.array(uuid).min(1).max(200), patch: z.object({ status: STATUS.optional(), assigneeId: uuid.nullable().optional(), priority: PRIORITY.optional(),
     customerVisible: z.boolean().optional(), addLabel: z.string().trim().min(1).max(40).optional() }).refine((p) => Object.keys(p).length > 0, 'Nothing to change') }), req.body);
   if ('assigneeId' in patch) await validateAssignee(access.project.id, patch.assigneeId);
-  startable(access, patch.status);
+  await startable(access, patch.status);
   const items = await prisma.workItem.findMany({ where: { id: { in: ids }, projectId: access.project.id } });
   if (items.length !== new Set(ids).size) throw notFound('One or more work items');
   const skipped = [];

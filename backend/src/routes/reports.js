@@ -209,8 +209,8 @@ r.get('/dashboard', async (req, res) => {
       deliverablesAwaitingReview: deliverables.map((d) => ({ id: d.id, name: d.name, projectId: d.project.id, projectCode: d.project.code, dueDate: fmtDate(d.dueDate) })),
       tickets: tickets.map((t) => ({ id: t.id, number: t.number, subject: t.subject, status: t.status, updatedAt: t.updatedAt })) });
   }
-  // assigned work on running projects whose plan is approved (work cannot start before that)
-  const mine = await prisma.workItem.findMany({ where: { assigneeId: a.userId, type: { not: 'MODULE' }, status: { notIn: ['DONE', 'CANCELLED'] }, project: { organizationId: a.orgId, status: { in: ['ACTIVE', 'ON_HOLD'] }, planApprovedAt: { not: null }, members: { some: { userId: a.userId } } } },
+  // assigned work on running projects whose plan is approved and sprints exist (work cannot start before that)
+  const mine = await prisma.workItem.findMany({ where: { assigneeId: a.userId, type: { not: 'MODULE' }, status: { notIn: ['DONE', 'CANCELLED'] }, project: { organizationId: a.orgId, status: { in: ['ACTIVE', 'ON_HOLD'] }, planApprovedAt: { not: null }, sprints: { some: {} }, members: { some: { userId: a.userId } } } },
     include: { project: { select: { id: true, code: true, name: true, status: true } }, parent: { select: { title: true } }, _count: { select: { children: { where: { status: { not: 'CANCELLED' } } } } } }, orderBy: [{ plannedFinish: 'asc' }], take: 300 });
   const ws = weekStartOf(today);
   const sheet = await prisma.timesheet.findUnique({ where: { userId_weekStart: { userId: a.userId, weekStart: toDate(ws) } }, include: { entries: true } });
@@ -229,6 +229,12 @@ r.get('/dashboard', async (req, res) => {
   if (a.orgRole === 'EMPLOYEE') return res.json({ kind: 'employee', ...employee });
   const pf = await portfolio(a);
   const wl = await workload(a, ws, addDays(ws, 13));
+  // managers and directors also see blocked work on the projects they run, not only their own
+  const runWhere = a.orgRole === 'ADMIN' ? { organizationId: a.orgId } : { organizationId: a.orgId, members: { some: { userId: a.userId, role: { in: ['MANAGER', 'DIRECTOR'] } } } };
+  const teamBlocked = await prisma.workItem.findMany({ where: { status: 'BLOCKED', type: { not: 'MODULE' }, project: { ...runWhere, status: { in: ['ACTIVE', 'ON_HOLD'] } } },
+    include: { project: { select: { id: true, code: true, name: true, status: true } }, parent: { select: { title: true } }, _count: { select: { children: { where: { status: { not: 'CANCELLED' } } } } } }, orderBy: [{ updatedAt: 'desc' }], take: 20 });
+  const seen = new Set(employee.blocked.map((b) => b.id));
+  employee.blocked = [...employee.blocked, ...teamBlocked.filter((i) => !seen.has(i.id)).map(wi)];
   res.json({ kind: 'management', ...employee, portfolio: pf.projects, milestones: pf.milestones, tickets: await ticketStats(a), workload: wl,
     definitions: {
       progress: 'Effort-weighted completion of leaf work items (docs/CALCULATIONS.md).',

@@ -8,3 +8,6 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 .DS_Store
+dist/
+frontend/uat/shots/
+frontend/uat/results.json

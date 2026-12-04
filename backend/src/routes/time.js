@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { parse, dateOnly, toDate, fmtDate, uuid, listQuery, pageArgs, paged, partialNoDefaults } from '../lib/http.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { projectAccess, requireOrg } from '../policies/access.js';
+import { workGate } from '../services/workGate.js';
 import { audit } from '../services/audit.js';
 import { notify } from '../services/notify.js';
 import { addDays, isoWeekday } from '../domain/calendar.js';
@@ -27,9 +28,9 @@ r.get('/week', async (req, res) => {
   const sheet = await prisma.timesheet.findUnique({ where: { userId_weekStart: { userId: req.auth.userId, weekStart: toDate(ws) } }, include: { entries: { orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] } } });
   // projects you can log on: you are on the team, the project runs and its plan is approved
   const memberships = await prisma.projectMember.findMany({ where: { userId: req.auth.userId, role: { in: ['MANAGER', 'MEMBER'] }, project: { status: { in: ['ACTIVE', 'ON_HOLD', 'COMPLETED'] } } },
-    include: { project: { select: { id: true, code: true, name: true, billingEnabled: true, planApprovedAt: true, status: true } } } });
+    include: { project: { select: { id: true, code: true, name: true, billingEnabled: true, planApprovedAt: true, status: true, _count: { select: { sprints: true } } } } } });
   const loggedOn = new Set((sheet?.entries ?? []).map((e) => e.projectId));
-  const projects = memberships.map((m) => m.project).filter((p) => p.planApprovedAt || loggedOn.has(p.id));
+  const projects = memberships.map((m) => m.project).filter((p) => (p.planApprovedAt && p._count.sprints > 0) || loggedOn.has(p.id));
   const items = await prisma.workItem.findMany({ where: { projectId: { in: projects.map((p) => p.id) }, type: { in: ['TASK', 'SUBTASK'] }, status: { notIn: ['CANCELLED'] },
     OR: [{ assigneeId: req.auth.userId }, { collaborators: { some: { userId: req.auth.userId } } }, { id: { in: (sheet?.entries ?? []).map((e) => e.workItemId).filter(Boolean) } }] },
     select: { id: true, projectId: true, number: true, title: true, status: true, type: true, plannedStart: true, plannedFinish: true, estimateHours: true, parent: { select: { title: true } } }, take: 800 });
@@ -46,7 +47,7 @@ r.get('/week', async (req, res) => {
     capacityHours: Number(me?.weeklyCapacityHours ?? 40),
     timesheet: sheet ? { id: sheet.id, status: sheet.status, version: sheet.version, submittedAt: sheet.submittedAt, reviewedAt: sheet.reviewedAt, reviewNote: sheet.reviewNote, reviewerName: reviewer?.name ?? null } : { id: null, status: 'DRAFT', version: 0 },
     entries: (sheet?.entries ?? []).map(entryOut),
-    projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, billingEnabled: p.billingEnabled, canLog: Boolean(p.planApprovedAt) && p.status !== 'COMPLETED' })),
+    projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name, billingEnabled: p.billingEnabled, canLog: Boolean(p.planApprovedAt) && p._count.sprints > 0 && p.status !== 'COMPLETED' })),
     workItems: items.map((i) => ({ id: i.id, projectId: i.projectId, number: i.number, title: i.title, status: i.status, type: i.type, parentTitle: i.parent?.title ?? null,
       plannedStart: fmtDate(i.plannedStart), plannedFinish: fmtDate(i.plannedFinish), estimateHours: i.estimateHours == null ? null : Number(i.estimateHours), loggedHours: loggedBy.get(i.id) ?? 0,
       thisWeek: Boolean(i.plannedStart && i.plannedFinish && fmtDate(i.plannedStart) <= we && fmtDate(i.plannedFinish) >= ws && i.status !== 'DONE') })),
@@ -64,7 +65,7 @@ async function validateEntry(auth, b, excludeIds) {
   a.require('time.log');
   if (a.isCustomer) throw forbidden();
   if (['DRAFT', 'CANCELLED', 'ARCHIVED'].includes(a.project.status)) throw badRequest(`Time cannot be logged on a ${a.project.status.toLowerCase()} project`);
-  if (!a.project.planApprovedAt) throw badRequest('Time can be logged once the project plan is approved');
+  { const msg = await workGate(a.project); if (msg) throw badRequest(msg.replace('Work can start', 'Time can be logged')); }
   if (b.workItemId && !(await prisma.workItem.findFirst({ where: { id: b.workItemId, projectId: b.projectId, type: { not: 'MODULE' } } }))) throw badRequest('Work item not found in this project');
   if (b.billable && !a.project.billingEnabled) throw badRequest('Billing is not enabled for this project');
   if (b.date > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) throw badRequest('Time cannot be logged in the future');

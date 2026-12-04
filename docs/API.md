@@ -48,6 +48,7 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 `GET|POST /comments?targetType=workItem|discussion&targetId=` · `PATCH|DELETE /comments/:id` · `GET|POST /files` (multipart `files[]`, `targetType`, `targetId`, `visibility`) · `GET /files/:id/download` · `DELETE /files/:id` · `GET /notifications` · `POST /notifications/:id/read` · `POST /notifications/read-all` · `GET /search?q=`
 
 ## Sprints `/projects/:id/sprints`
+Writes need `sprint.manage` (admin, director, manager). `POST /sprints` and `/sprints/generate` are refused (409) until the plan is approved. Task and time writes on a project are refused until it has an approved plan **and** at least one sprint. Project detail includes `sprintCount`.
 `GET /sprints` · `POST /sprints` · `POST /sprints/generate` · `POST /sprints/auto-assign` · `PUT /sprints/assign` · `PATCH|DELETE /sprints/:sprintId` · `POST /sprints/:sprintId/start` · `GET /sprints/:sprintId/review` (every task with done/open state, what was moved on, next sprints) · `POST /sprints/:sprintId/carry-over {to: sprintId|'new', itemIds?}` · `POST /sprints/:sprintId/complete` (409 while any task is unfinished) · task lists accept `sprintId=<id>|none`
 
 ## Project reports `/projects/:id/reports` (project.viewInternal)
@@ -60,7 +61,7 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 `GET /tickets` (status=open|…, priority, type, assigneeId, customerCompanyId, projectId, sla=BREACHED) · `POST /tickets` · `GET|PATCH /tickets/:id` · `POST /tickets/:id/status` (staff moving to RESOLVED/CLOSED must send `resolutionNote` ≥10 chars and `resolutionFileId` of a file attached to the ticket; this publishes or updates a knowledge-base article) · `POST /tickets/:id/messages` (`visibility` PUBLIC|INTERNAL) · `POST /tickets/:id/links` · `DELETE /tickets/:id/links/:workItemId` · `POST /tickets/:id/create-task` · `GET /tickets/export.csv`
 
 ## Reports
-`GET /dashboard` (role-specific payload: `kind` = management | employee | customer) · `GET /workload?from=&to=` · `GET /reports/portfolio.csv` · `GET /reports/time.csv?from=&to=&projectId=`
+`GET /dashboard` (role-specific payload: `kind` = management | employee | customer; managers also get blocked tasks on projects they manage) · `GET /workload?from=&to=` · `GET /reports/portfolio.csv` · `GET /reports/time.csv?from=&to=&projectId=`
 
 ## Operations
 `GET /health` (liveness) · `GET /ready` (database reachable)
@@ -80,4 +81,4 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 | `GET/POST /api/kb/articles/:id/file` | all · staff | Download / upload (multipart `file`) the article's document |
 | `GET /api/kb/articles/:id` · `POST …/feedback` | all | Read (counts a view) and vote helpful / not helpful |
 | `POST/PATCH /api/kb/articles` · `DELETE` | staff · managers | Write and publish; delete is managers only |
-| `GET /api/events` | all | Server-Sent Events: `{type, ticketId?, projectId?, self}` — ids only, filtered per user |
+| `GET /api/events?client=<tabId>` | all | Server-Sent Events: `{type, ticketId?, projectId?, self}` — ids only, filtered per user. Every request carries `X-Client-Id` (one id per browser tab); `self` is true only for the tab that made the change, so the same user's other tabs still refresh |

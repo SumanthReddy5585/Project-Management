@@ -3,9 +3,12 @@ import axios from 'axios';
 // Same-origin API (Vite proxy in dev, reverse proxy in production) so the session cookie is first-party.
 export const api = axios.create({ baseURL: '/api', withCredentials: true, timeout: 30000 });
 let csrf = '';
+/** One id per browser tab: the server tags live events with it so this tab's own changes are not reloaded twice. */
+export const TAB_ID = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
 export const setCsrf = (t) => { csrf = t || ''; };
 
 api.interceptors.request.use((c) => {
+  c.headers['X-Client-Id'] = TAB_ID;
   if (csrf && !['get', 'head'].includes(c.method)) c.headers['X-CSRF-Token'] = csrf;
   return c;
 });

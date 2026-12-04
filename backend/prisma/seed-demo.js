@@ -65,8 +65,16 @@ async function ensurePeople(base, admin, contoso, fabrikam) {
 // The demo writes some history (work started, time logged) through the API, which only allows that on an
 // approved plan. While that history is written the plan counts as approved; the real approval (with its
 // locked original plan) is recorded afterwards by seedPlans().
-const historyOpen = (id) => prisma.project.update({ where: { id }, data: { planApprovedAt: new Date() } });
-const historyClosed = (id) => prisma.project.update({ where: { id }, data: { planApprovedAt: null } });
+// Work also needs sprints, so a temporary one is added while the history is written; seedSprints() creates the real ones.
+const historyOpen = async (id) => {
+  const p = await prisma.project.update({ where: { id }, data: { planApprovedAt: new Date() } });
+  await prisma.sprint.create({ data: { projectId: id, number: 0, name: '__history', startDate: p.plannedStart, endDate: p.plannedFinish ?? p.plannedStart } });
+};
+const historyClosed = async (id) => {
+  await prisma.workItem.updateMany({ where: { projectId: id, sprint: { name: '__history' } }, data: { sprintId: null } });
+  await prisma.sprint.deleteMany({ where: { projectId: id, name: '__history' } });
+  await prisma.project.update({ where: { id }, data: { planApprovedAt: null } });
+};
 
 export async function seedDemo(base) {
   await bootstrapOrg('O2 Digital Services', 'o2', mail('admin'), 'Asha Admin', 'Asia/Kolkata');
@@ -614,8 +622,10 @@ async function seedSprints() {
   const iso = (d) => d.toISOString().slice(0, 10);
   const add = (s, n) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
   const today = iso(new Date());
-  for (const code of ['HRU', 'LMS', 'NPA', 'CSM']) {
-    const p = await prisma.project.findFirst({ where: { code, planApprovedAt: { not: null }, status: 'ACTIVE' } });
+  // every running project with an approved plan gets its sprints (work starts only once they exist)
+  const running = await prisma.project.findMany({ where: { planApprovedAt: { not: null }, status: { in: ['ACTIVE', 'ON_HOLD'] } }, select: { code: true } });
+  for (const { code } of running) {
+    const p = await prisma.project.findFirst({ where: { code, planApprovedAt: { not: null }, status: { in: ['ACTIVE', 'ON_HOLD'] } } });
     if (!p || await prisma.sprint.count({ where: { projectId: p.id } })) continue;
     const items = await prisma.workItem.findMany({ where: { projectId: p.id, type: { in: ['TASK', 'SUBTASK'] }, status: { not: 'CANCELLED' } }, orderBy: { plannedStart: 'asc' } });
     if (!items.length) continue;

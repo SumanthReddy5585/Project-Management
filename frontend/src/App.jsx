@@ -23,10 +23,11 @@ import { People, NotificationsPage } from './pages/Resources.jsx';
 import { KnowledgeBase, KnowledgeArticle } from './pages/Knowledge.jsx';
 
 function Protected({ children }) {
-  const { me } = useAuth();
+  const { me, signedOut } = useAuth();
   const loc = useLocation();
   if (me === undefined) return <div className="p-5"><Loading /></div>;
-  if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  // after "Sign out" the next person starts on the dashboard; an expired session may come back to the same page
+  if (!me) return <Navigate to={signedOut ? '/login' : `/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.mustChangePassword) return <FirstPasswordGate />;
   return children;
 }

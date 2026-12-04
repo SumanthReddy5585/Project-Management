@@ -35,6 +35,7 @@ export const PROJECT_CAPS = {
   'work.editOwn': ['MEMBER'], // only items where the user is assignee or collaborator
   'work.schedule': ['ADMIN', 'MANAGER'], // build the plan: dependencies, baselines, schedule apply
   'work.delete': ['ADMIN', 'MANAGER'],
+  'sprint.manage': ['ADMIN', 'DIRECTOR', 'MANAGER'], // create, start and complete sprints (project manager and above)
   'plan.submit': ['ADMIN', 'MANAGER'], // send the plan to the director for approval
   'plan.approve': ['ADMIN', 'DIRECTOR'], // approve the plan or send it back
   'comment.internal': ['ADMIN', 'DIRECTOR', 'MANAGER', 'MEMBER', 'VIEWER'],

@@ -1,0 +1,80 @@
+Title,Type,Phase,Parent,Assignee,Start,Due,Estimate,Priority,Status,Description
+Project charter and scope statement,Task,Initiation & project setup,,Meera Manager,2026-12-07,2026-12-09,12,High,To do,"Objectives, scope in/out, budget, success measures"
+Stakeholder register and RACI,Task,Initiation & project setup,,Meera Manager,2026-12-08,2026-12-09,6,Medium,To do,"Who decides, who is consulted, who is informed"
+Environments and tool access,Task,Initiation & project setup,,Karan Ops,2026-12-07,2026-12-11,16,High,To do,"Git repo, CI pipeline, dev/test servers, VPN for the team"
+Set up dev and test servers,Subtask,Initiation & project setup,Environments and tool access,Karan Ops,2026-12-07,2026-12-09,10,High,To do,
+CI pipeline with build and unit tests,Subtask,Initiation & project setup,Environments and tool access,Karan Ops,2026-12-10,2026-12-11,6,Medium,To do,
+Risk and issue log opened,Task,Initiation & project setup,,Meera Manager,2026-12-10,2026-12-11,4,Medium,To do,First 10 risks with owner and mitigation
+Kickoff deck and agenda,Task,Kickoff,,Meera Manager,2026-12-14,2026-12-14,4,Medium,To do,
+Kickoff meeting with Contoso,Task,Kickoff,,Meera Manager,2026-12-15,2026-12-15,4,High,To do,"Scope walk-through, ways of working, contacts"
+Current-state process walkthroughs,Task,Requirements & discovery,,Sara Analyst,2026-12-16,2026-12-22,24,High,To do,"Orders, returns, refunds and support today"
+Interview customer service team,Subtask,Requirements & discovery,Current-state process walkthroughs,Sara Analyst,2026-12-16,2026-12-17,8,Medium,To do,
+Interview warehouse and returns desk,Subtask,Requirements & discovery,Current-state process walkthroughs,Sara Analyst,2026-12-18,2026-12-21,8,Medium,To do,
+User stories and acceptance criteria,Task,Requirements & discovery,,Sara Analyst,2026-12-22,2027-01-05,40,Critical,To do,About 60 stories grouped by module
+Non-functional requirements,Task,Requirements & discovery,,Ravi Developer,2026-12-28,2026-12-31,12,High,To do,"Performance, security, availability, accessibility"
+"Integration requirements (ERP, payment, SMS)",Task,Requirements & discovery,,Ravi Developer,2026-12-28,2027-01-05,16,High,To do,"Endpoints, data fields, error handling"
+Requirements review with Contoso,Task,Requirements & discovery,,Sara Analyst,2027-01-06,2027-01-08,8,Critical,To do,Walk through every story; record changes
+Work breakdown and estimates,Task,Planning,,Meera Manager,2027-01-04,2027-01-06,12,High,To do,
+Release and sprint plan,Task,Planning,,Meera Manager,2027-01-06,2027-01-07,6,High,To do,Two-week sprints from 18 Jan
+Resource and capacity check,Task,Planning,,Meera Manager,2027-01-07,2027-01-08,4,Medium,To do,"Leave, holidays and allocation across projects"
+Test strategy,Task,Planning,,Omar Tester,2027-01-04,2027-01-08,12,High,To do,"Levels, environments, tools, entry and exit criteria"
+Information architecture and sitemap,Task,Design,,Priya Designer,2027-01-11,2027-01-12,10,High,To do,
+Wireframes for all key screens,Task,Design,,Priya Designer,2027-01-11,2027-01-15,24,High,To do,
+"Wireframes: login, dashboard, orders",Subtask,Design,Wireframes for all key screens,Priya Designer,2027-01-11,2027-01-13,12,High,To do,
+"Wireframes: returns, tickets, profile",Subtask,Design,Wireframes for all key screens,Priya Designer,2027-01-13,2027-01-15,12,High,To do,
+Visual design and design system,Task,Design,,Priya Designer,2027-01-18,2027-01-22,32,High,To do,"Colours, type, components, responsive rules"
+Solution architecture,Task,Design,,Ravi Developer,2027-01-11,2027-01-15,24,Critical,To do,"Components, APIs, data model, hosting"
+Database design,Task,Design,,Ravi Developer,2027-01-14,2027-01-19,16,High,To do,
+Security design and threat model,Task,Design,,Karan Ops,2027-01-18,2027-01-20,12,High,To do,
+Design review with Contoso,Task,Design,,Priya Designer,2027-01-21,2027-01-22,6,Critical,To do,
+Customer accounts and login,Module,Development / implementation,,,,,,Medium,To do,"Sign-up, sign-in, password reset, profile"
+Sign-up and email verification,Task,Development / implementation,Customer accounts and login,Ravi Developer,2027-01-18,2027-01-22,32,High,To do,
+Sign-up API,Subtask,Development / implementation,Sign-up and email verification,Ravi Developer,2027-01-18,2027-01-20,16,High,To do,
+Sign-up screens,Subtask,Development / implementation,Sign-up and email verification,Ravi Developer,2027-01-20,2027-01-22,16,High,To do,
+"Sign-in, lockout and password reset",Task,Development / implementation,Customer accounts and login,Ravi Developer,2027-01-25,2027-01-28,24,Critical,To do,
+Profile and address book,Task,Development / implementation,Customer accounts and login,Ravi Developer,2027-01-28,2027-02-01,16,Medium,To do,
+Orders and tracking,Module,Development / implementation,,,,,,Medium,To do,"Order history, order detail, live delivery status"
+Order history from ERP,Task,Development / implementation,Orders and tracking,Ravi Developer,2027-02-01,2027-02-05,32,High,To do,
+Order detail and invoice download,Task,Development / implementation,Orders and tracking,Ravi Developer,2027-02-04,2027-02-09,24,High,To do,
+Delivery tracking with courier updates,Task,Development / implementation,Orders and tracking,Karan Ops,2027-02-01,2027-02-08,32,High,To do,
+Courier webhook receiver,Subtask,Development / implementation,Delivery tracking with courier updates,Karan Ops,2027-02-01,2027-02-03,12,High,To do,
+Tracking timeline screen,Subtask,Development / implementation,Delivery tracking with courier updates,Karan Ops,2027-02-04,2027-02-08,16,Medium,To do,
+Returns and refunds,Module,Development / implementation,,,,,,Medium,To do,"Return request, label, refund status"
+Return request flow,Task,Development / implementation,Returns and refunds,Ravi Developer,2027-02-08,2027-02-12,32,High,To do,"Reason, photos, pickup or drop-off"
+Return label generation,Task,Development / implementation,Returns and refunds,Karan Ops,2027-02-09,2027-02-11,12,Medium,To do,
+Refund status and notifications,Task,Development / implementation,Returns and refunds,Ravi Developer,2027-02-12,2027-02-17,20,High,To do,
+Support tickets and chat,Module,Development / implementation,,,,,,Medium,To do,"Raise and follow tickets, live chat hand-off"
+Raise and track support tickets,Task,Development / implementation,Support tickets and chat,Ravi Developer,2027-02-01,2027-02-05,24,High,To do,
+Live chat widget with agent hand-off,Task,Development / implementation,Support tickets and chat,Karan Ops,2027-02-09,2027-02-15,32,Medium,To do,
+FAQ and help articles,Task,Development / implementation,Support tickets and chat,Sara Analyst,2027-02-08,2027-02-12,16,Low,To do,Content from the customer service team
+Admin console and reports,Module,Development / implementation,,,,,,Medium,To do,Back-office screens for Contoso staff
+Customer lookup for agents,Task,Development / implementation,Admin console and reports,Ravi Developer,2027-02-15,2027-02-18,20,Medium,To do,
+Operations dashboard and reports,Task,Development / implementation,Admin console and reports,Ravi Developer,2027-02-16,2027-02-19,24,Medium,To do,"Orders, returns, tickets per day"
+Integrations,Module,Development / implementation,,,,,,Medium,To do,"ERP, payment gateway, SMS and email"
+"ERP connector (orders, customers)",Task,Development / implementation,Integrations,Karan Ops,2027-01-25,2027-02-01,40,Critical,To do,
+Payment gateway for refunds,Task,Development / implementation,Integrations,Karan Ops,2027-02-10,2027-02-16,24,Critical,To do,
+SMS and email notifications,Task,Development / implementation,Integrations,Karan Ops,2027-02-16,2027-02-19,16,High,To do,
+Payment gateway sandbox tests,Subtask,Development / implementation,Payment gateway for refunds,Karan Ops,2027-02-15,2027-02-16,6,High,To do,
+Code freeze,Milestone,Development / implementation,,,,2027-02-19,,High,To do,No new features after this date
+Test cases for all user stories,Task,Testing & quality assurance,,Omar Tester,2027-01-25,2027-02-12,40,High,To do,Written in parallel with development
+System testing – round 1,Task,Testing & quality assurance,,Omar Tester,2027-02-22,2027-02-24,24,Critical,To do,
+Defect fixing – round 1,Task,Testing & quality assurance,,Ravi Developer,2027-02-23,2027-02-25,24,Critical,To do,
+System testing – round 2 (regression),Task,Testing & quality assurance,,Omar Tester,2027-02-25,2027-02-26,16,High,To do,
+Performance and load test,Task,Testing & quality assurance,,Karan Ops,2027-02-22,2027-02-24,16,High,To do,"1,000 concurrent users, page under 2 s"
+Security and penetration test,Task,Testing & quality assurance,,Karan Ops,2027-02-24,2027-02-26,16,Critical,To do,OWASP top 10
+Accessibility check (WCAG 2.1 AA),Task,Testing & quality assurance,,Priya Designer,2027-02-25,2027-02-26,8,Medium,To do,
+Test summary report,Task,Testing & quality assurance,,Omar Tester,2027-02-26,2027-02-26,4,High,To do,
+UAT scripts and data,Task,User acceptance testing,,Sara Analyst,2027-02-22,2027-02-26,16,High,To do,
+UAT training for Contoso testers,Task,User acceptance testing,,Sara Analyst,2027-03-01,2027-03-01,4,Medium,To do,
+UAT execution with Contoso,Task,User acceptance testing,,Sara Analyst,2027-03-01,2027-03-04,24,Critical,To do,
+UAT defect fixing,Task,User acceptance testing,,Ravi Developer,2027-03-02,2027-03-05,16,High,To do,
+Production environment and backups,Task,Deployment / delivery,,Karan Ops,2027-03-01,2027-03-05,16,Critical,To do,
+Data migration: customers and open orders,Task,Deployment / delivery,,Karan Ops,2027-03-04,2027-03-08,16,Critical,To do,
+Dry run of migration,Subtask,Deployment / delivery,Data migration: customers and open orders,Karan Ops,2027-03-04,2027-03-05,8,High,To do,
+Go-live checklist and cut-over plan,Task,Deployment / delivery,,Meera Manager,2027-03-04,2027-03-05,6,High,To do,
+Production deployment,Task,Deployment / delivery,,Karan Ops,2027-03-08,2027-03-09,8,Critical,To do,
+Hypercare: first week support,Task,Deployment / delivery,,Ravi Developer,2027-03-09,2027-03-12,16,High,To do,
+Admin and support training,Task,Handover & closure,,Sara Analyst,2027-03-10,2027-03-11,8,Medium,To do,
+Handover documents and runbook,Task,Handover & closure,,Karan Ops,2027-03-10,2027-03-11,8,High,To do,
+Lessons learned session,Task,Handover & closure,,Meera Manager,2027-03-12,2027-03-12,3,Low,To do,
+Closure report,Task,Handover & closure,,Meera Manager,2027-03-12,2027-03-12,4,Medium,To do,
