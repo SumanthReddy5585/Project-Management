@@ -13,6 +13,7 @@ import { workingDaysBetween, nextWorkingDay, addWorkingDays } from '../domain/ca
 import { PROJECT_TRANSITIONS, READ_ONLY_PROJECT } from '../domain/workflow.js';
 import { planVariance, scheduleSummary, originalBaseline } from '../services/planVariance.js';
 import { reschedule } from '../services/autoSchedule.js';
+import { projectBudget } from '../services/budget.js';
 
 // Built-in starting point for new projects: four plain stages, no preset milestones.
 const SIMPLE_TEMPLATE = { id: 'simple', name: 'Simple stages', phases: ['Plan', 'Build', 'Test', 'Close'].map((name, i) => ({ name, sortOrder: i, durationDays: [2, 5, 2, 1][i], completionCriteria: null, milestones: [], deliverables: [] })) };
@@ -103,6 +104,8 @@ r.post('/', async (req, res) => {
   if (team.length && (await prisma.membership.count({ where: { organizationId: orgId, userId: { in: team }, role: { in: ['ADMIN', 'MANAGER', 'EMPLOYEE'] }, status: 'ACTIVE' } })) !== team.length) {
     throw badRequest('Team members must be active internal users');
   }
+  // the budget and rate are confidential: only an administrator, or the project's own director, may set them
+  if (req.auth.orgRole !== 'ADMIN' && b.directorId !== req.auth.userId) for (const k of ['budgetAmount', 'budgetCurrency', 'hourlyRate']) b[k] = null;
   const calRow = await loadCalendar(prisma, b.calendarId, orgId);
   if (b.calendarId && !calRow) throw badRequest('Unknown calendar');
   const cal = toWorkCalendar(calRow);
@@ -200,11 +203,14 @@ const patchBody = partialNoDefaults(createBody.pick({ name: true, description: t
 
 r.patch('/:projectId', async (req, res) => {
   const access = await projectAccess(req.auth, req.params.projectId);
-  access.require('project.edit');
+  const FIN = ['budgetAmount', 'budgetCurrency', 'billingEnabled', 'hourlyRate'];
+  // the project director may change only the confidential budget fields; editing the project needs project.edit
+  if (!access.can('project.edit')) access.require('project.financials');
   if (READ_ONLY_PROJECT.has(access.project.status)) throw conflict(`${access.project.status.toLowerCase()} projects are read-only`);
   const { version, ...b } = parse(patchBody, req.body);
   const p = access.project;
-  if (!access.can('project.financials')) for (const k of ['budgetAmount', 'budgetCurrency', 'billingEnabled', 'hourlyRate']) delete b[k];
+  if (!access.can('project.edit')) for (const k of Object.keys(b)) if (!FIN.includes(k)) delete b[k];
+  if (!access.can('project.financials')) for (const k of FIN) delete b[k];
   const s = b.plannedStart ?? fmtDate(p.plannedStart); const f = b.plannedFinish ?? fmtDate(p.plannedFinish);
   if (f < s) throw badRequest('Planned finish must be on or after the planned start');
   if (b.calendarId && !(await loadCalendar(prisma, b.calendarId, p.organizationId))) throw badRequest('Unknown calendar');
@@ -331,7 +337,7 @@ r.post('/:projectId/clone', async (req, res) => {
       organizationId: src.organizationId, name: b.name, code: b.code, description: src.description, objectives: src.objectives, customerCompanyId: src.customerCompanyId,
       managerId: newManager, directorId: newDirector, status: 'DRAFT', priority: src.priority, health: 'GREEN',
       plannedStart: shiftDate(src.plannedStart, offset), plannedFinish: shiftDate(src.plannedFinish, offset), calendarId: src.calendarId, timezone: src.timezone,
-      budgetAmount: src.budgetAmount, budgetCurrency: src.budgetCurrency, billingEnabled: src.billingEnabled, hourlyRate: src.hourlyRate, templateId: src.templateId,
+      ...(access.can('project.financials') && { budgetAmount: src.budgetAmount, budgetCurrency: src.budgetCurrency, billingEnabled: src.billingEnabled, hourlyRate: src.hourlyRate }), templateId: src.templateId,
       customerVisible: src.customerVisible, workItemSeq: src.workItemSeq,
     } });
     const team = (b.includeTeam ? members : members.filter((m) => m.userId === src.managerId || m.userId === newDirector))
@@ -408,10 +414,7 @@ r.get('/:projectId/burnup', async (req, res) => {
       prisma.timeEntry.aggregate({ where: { projectId: p.id, billable: true }, _sum: { hours: true } }),
     ]);
     out.hours = { estimate: Number(est._sum.estimateHours ?? 0), logged: Number(logged._sum.hours ?? 0), billable: Number(billable._sum.hours ?? 0) };
-    if (access.can('project.financials') && p.budgetAmount != null) {
-      out.budget = { amount: Number(p.budgetAmount), currency: p.budgetCurrency, rate: p.hourlyRate == null ? null : Number(p.hourlyRate),
-        consumed: p.hourlyRate == null ? null : Math.round(out.hours.billable * Number(p.hourlyRate) * 100) / 100 };
-    }
+    if (access.can('project.financials')) { const budget = await projectBudget(p); if (budget) out.budget = budget; }
   }
   res.json(out);
 });

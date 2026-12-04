@@ -7,6 +7,7 @@ import { projectAccess } from '../policies/access.js';
 import { rollup } from '../domain/progress.js';
 import { addDays } from '../domain/calendar.js';
 import { scheduleSummary } from '../services/planVariance.js';
+import { projectBudget } from '../services/budget.js';
 
 /**
  * Project reports: a period report (a week, a month or the whole project so far) and a sprint report.
@@ -37,6 +38,7 @@ async function base(a) {
     prisma.projectMember.findMany({ where: { projectId: p.id, role: { not: 'CUSTOMER' } }, include: { user: { select: { id: true, name: true, title: true } } } }),
     scheduleSummary(p),
   ]);
+  const customer = p.customerCompanyId ? (await prisma.customerCompany.findUnique({ where: { id: p.customerCompanyId }, select: { name: true } }))?.name ?? null : null;
   const items = rows.map((i) => ({ ...i, plannedStart: fmtDate(i.plannedStart), plannedFinish: fmtDate(i.plannedFinish), actualStart: fmtDate(i.actualStart), actualFinish: fmtDate(i.actualFinish),
     estimateHours: i.estimateHours == null ? null : Number(i.estimateHours) }));
   const people = new Map(members.map((m) => [m.userId, { id: m.userId, name: m.user.name, title: m.user.title, role: m.role }]));
@@ -46,14 +48,14 @@ async function base(a) {
   const parent = new Map(items.map((i) => [i.id, i.title]));
   const row = (i) => ({ id: i.id, key: `${p.code}-${i.number}`, title: i.title, type: i.type, parentTitle: i.parentId ? parent.get(i.parentId) ?? null : null, status: i.status, priority: i.priority,
     assignee: people.get(i.assigneeId)?.name ?? null, plannedStart: i.plannedStart, plannedFinish: i.plannedFinish, actualFinish: i.actualFinish, estimateHours: i.estimateHours });
-  return { p, items, people, roll, sched, row };
+  return { p, items, people, roll, sched, row, customer };
 }
 
 function header(a, b, extra = {}) {
   const { p, sched, roll } = b;
   return {
     project: { id: p.id, code: p.code, name: p.name, status: p.status, health: p.health, plannedStart: fmtDate(p.plannedStart), plannedFinish: fmtDate(p.plannedFinish),
-      manager: b.people.get(p.managerId)?.name ?? null, director: b.people.get(p.directorId)?.name ?? null, planApproved: Boolean(p.planApprovedAt),
+      customer: b.customer, priority: p.priority, manager: b.people.get(p.managerId)?.name ?? null, director: b.people.get(p.directorId)?.name ?? null, planApproved: Boolean(p.planApprovedAt),
       progress: Math.round(sched?.actualPct ?? roll.project.percent ?? 0) },
     schedule: sched && { status: sched.status, finishVariance: sched.finishVariance, originalFinish: sched.originalFinish, forecastFinish: sched.forecastFinish, plannedPct: sched.plannedPct, actualPct: sched.actualPct, delayed: sched.delayed },
     generatedAt: new Date().toISOString(), ...extra,
@@ -64,6 +66,14 @@ async function hoursIn(projectId, from, to, itemIds) {
   const entries = await prisma.timeEntry.findMany({ where: { projectId, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) }, ...(itemIds && { workItemId: { in: itemIds } }) },
     select: { userId: true, workItemId: true, date: true, hours: true, billable: true } });
   return entries.map((e) => ({ ...e, date: fmtDate(e.date), hours: Number(e.hours) }));
+}
+
+/** Cumulative scope / planned / done at the end of each bucket — the burn-up behind "are we keeping up with the plan?". */
+function burnup(work, ends) {
+  const today = todayISO();
+  return ends.map((e, k) => ({ date: e, scope: work.length, planned: work.filter((i) => i.plannedFinish && i.plannedFinish <= e).length,
+    // "done" is only known up to today; the plan line carries on to the finish
+    done: k > 0 && ends[k - 1] >= today ? null : work.filter((i) => i.status === 'DONE' && (i.actualFinish || i.plannedFinish) && (i.actualFinish || i.plannedFinish) <= e).length }));
 }
 
 /** A week, a month or the project so far. */
@@ -125,10 +135,26 @@ r.get('/reports/period', async (req, res) => {
     prisma.issue.findMany({ where: { projectId: p.id, status: { not: 'CLOSED' } }, orderBy: { createdAt: 'desc' }, take: 20 }),
   ]) : [[], []];
   const status = Object.fromEntries(STATUS.map((s) => [s, work.filter((i) => i.status === s).length]));
+  const allLogged = await prisma.timeEntry.groupBy({ by: ['workItemId'], where: { projectId: p.id }, _sum: { hours: true } });
+  const loggedBy = new Map(allLogged.map((x) => [x.workItemId, Number(x._sum.hours ?? 0)]));
   const phases = (await prisma.phase.findMany({ where: { projectId: p.id }, orderBy: { sortOrder: 'asc' } })).map((ph) => ({ id: ph.id, name: ph.name, progress: Math.round(b.roll.phase(ph.id).percent ?? 0),
     tasks: work.filter((i) => i.phaseId === ph.id).length, done: work.filter((i) => i.phaseId === ph.id && i.status === 'DONE').length,
+    start: work.filter((i) => i.phaseId === ph.id).map((i) => i.plannedStart).filter(Boolean).sort()[0] ?? fmtDate(ph.plannedStart),
+    estimate: r1(work.filter((i) => i.phaseId === ph.id).reduce((t, i) => t + (i.estimateHours || 0), 0)),
+    logged: r1(items.filter((i) => i.phaseId === ph.id).reduce((t, i) => t + (loggedBy.get(i.id) || 0), 0)),
     finish: work.filter((i) => i.phaseId === ph.id).map((i) => i.plannedFinish).filter(Boolean).sort().at(-1) ?? fmtDate(ph.plannedFinish) }));
-  const rate = a.can('project.financials') && p.billingEnabled && p.hourlyRate ? Number(p.hourlyRate) : null;
+  // budget — confidential: project director and administrators only
+  const budget = a.can('project.financials') ? await projectBudget(p) : null;
+  const periodCost = budget && q.kind !== 'project' ? await projectBudget(p, { from, to }) : null;
+  // burn-up: whole project by week for the summary; inside the period otherwise
+  const ends = q.kind === 'project'
+    ? (() => { // whole plan, week by week, through the planned finish (or the last task's finish)
+      const s0 = fmtDate(p.plannedStart); const last = [to, fmtDate(p.plannedFinish), ...work.map((i) => i.plannedFinish).filter(Boolean)].sort().at(-1);
+      const out = []; for (let d = addDays(s0, 6); d < last; d = addDays(d, 7)) out.push(d); out.push(last);
+      if (!out.includes(to)) { out.push(to); out.sort(); } return out;
+    })()
+    : buckets.map((bk) => bk.to);
+  const loggedTotal = [...loggedBy.values()].reduce((t, v) => t + v, 0);
 
   res.json({
     ...header(a, b, { kind: q.kind, from, to }),
@@ -137,12 +163,14 @@ r.get('/reports/period', async (req, res) => {
       onTime: completed.filter((i) => i.plannedFinish && i.actualFinish <= i.plannedFinish).length, missed: missed.length, inProgress: inProgress.length, blocked: blocked.length,
       overdueNow: overdueNow.length, hours: r1(total), billableHours: r1(billable), estimateTotal: r1(work.reduce((s, i) => s + (i.estimateHours || 0), 0)),
       tasksTotal: work.length, tasksDone: status.DONE, ticketsOpened: opened, ticketsResolved: resolved, ticketsOpen: openNow,
-      ...(rate != null && { billableValue: Math.round(billable * rate * 100) / 100, currency: p.budgetCurrency || null }),
+      loggedTotal: r1(loggedTotal), remainingEstimate: r1(work.filter((i) => i.status !== 'DONE').reduce((t, i) => t + (i.estimateHours || 0), 0)),
     },
+    ...(budget && { budget: { ...budget, period: periodCost && { hours: periodCost.hours, spent: periodCost.spent, people: periodCost.people } } }),
+    burnup: burnup(work, ends),
     status, series, bucket, team, topTasks, phases, milestones,
     completed: completed.map((i) => ({ ...row(i), onTime: !i.plannedFinish || i.actualFinish <= i.plannedFinish })),
     missed: missed.map(row), inProgress: inProgress.map(row), blocked: blocked.map(row), overdue: overdueNow.sort((x, y) => x.plannedFinish.localeCompare(y.plannedFinish)).map(row), upcoming: upcoming.map(row),
-    risks: registers[0].map((x) => ({ id: x.id, title: x.title, score: x.probability * x.impact, owner: people.get(x.ownerId)?.name ?? null, mitigation: x.mitigation })).sort((x, y) => y.score - x.score),
+    risks: registers[0].map((x) => ({ id: x.id, title: x.title, score: x.probability * x.impact, probability: x.probability, impact: x.impact, owner: people.get(x.ownerId)?.name ?? null, mitigation: x.mitigation })).sort((x, y) => y.score - x.score),
     issues: registers[1].map((x) => ({ id: x.id, title: x.title, severity: x.severity, owner: people.get(x.ownerId)?.name ?? null, targetDate: fmtDate(x.targetDate) })).sort((x, y) => y.severity - x.severity),
   });
 });
@@ -182,11 +210,12 @@ r.get('/reports/sprint/:sprintId', async (req, res) => {
   const hours = entries.reduce((t, e) => t + e.hours, 0);
   const others = await prisma.sprint.findMany({ where: { projectId: p.id }, orderBy: { startDate: 'asc' }, select: { id: true, name: true, status: true, startDate: true, endDate: true } });
   const withHours = (i) => ({ ...row(i), loggedHours: r1(logged.get(i.id) || 0) });
+  const rate = a.can('project.financials') && p.hourlyRate != null ? Number(p.hourlyRate) : null; // confidential
   res.json({
     ...header(a, b, { kind: 'sprint', from, to }),
     sprint: { id: s.id, number: s.number, name: s.name, goal: s.goal, status: s.status, startDate: from, endDate: to, startedAt: s.startedAt, completedAt: s.completedAt },
     totals: { committed: committed.length, done: done.length, open: open.length, movedOn: moved.length, completion: committed.length ? Math.round((done.length / committed.length) * 100) : 0,
-      estimate: r1(estimate), hours: r1(hours), onTime: done.filter((i) => !i.plannedFinish || (i.actualFinish && i.actualFinish <= i.plannedFinish)).length },
+      estimate: r1(estimate), hours: r1(hours), ...(rate != null && { cost: Math.round(hours * rate * 100) / 100, rate, currency: p.budgetCurrency || null }), onTime: done.filter((i) => !i.plannedFinish || (i.actualFinish && i.actualFinish <= i.plannedFinish)).length },
     burndown, team: [...team.values()].map((x) => ({ ...x, estimate: r1(x.estimate), hours: r1(x.hours) })).sort((x, y) => y.tasks - x.tasks),
     done: done.sort((x, y) => (x.actualFinish || '').localeCompare(y.actualFinish || '')).map(withHours), open: open.map(withHours),
     movedOn: moved.map((i) => ({ ...withHours(i), to: carried.find((c) => c.id === i.id)?.toName ?? null, statusWhenMoved: carried.find((c) => c.id === i.id)?.status ?? null })),

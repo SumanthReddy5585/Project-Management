@@ -13,6 +13,7 @@ import { slaContext } from './tickets.js';
 import { slaStatus } from '../domain/sla.js';
 import { weekStartOf } from './time.js';
 import { toCsv } from '../lib/csv.js';
+import { projectBudget } from '../services/budget.js';
 
 const r = Router();
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -35,13 +36,14 @@ async function portfolio(auth) {
     const variance = blFinish && blFinish !== '0000-00-00' ? (curFinish >= blFinish ? workingDaysBetween(blFinish, curFinish, cal) - 1 : -(workingDaysBetween(curFinish, blFinish, cal) - 1)) : null;
     const est = items.filter((i) => !['MODULE', 'MILESTONE'].includes(i.type) && i.status !== 'CANCELLED').reduce((a, i) => a + (i.estimateHours || 0), 0);
     const logged = await prisma.timeEntry.aggregate({ where: { projectId: p.id }, _sum: { hours: true } });
-    const billable = p.billingEnabled ? await prisma.timeEntry.aggregate({ where: { projectId: p.id, billable: true }, _sum: { hours: true } }) : null;
-    const isAdminOrMgr = auth.orgRole === 'ADMIN' || (await prisma.projectMember.findFirst({ where: { projectId: p.id, userId: auth.userId, role: { in: ['MANAGER', 'DIRECTOR'] } } }));
+    // budget: confidential — administrators and the project's director only
+    const seesBudget = auth.orgRole === 'ADMIN' || Boolean(await prisma.projectMember.findFirst({ where: { projectId: p.id, userId: auth.userId, role: 'DIRECTOR' } }));
+    const budget = seesBudget ? await projectBudget(p) : null;
     const sched = await scheduleSummary(p);
     out.push({ id: p.id, code: p.code, name: p.name, status: p.status, health: p.health, customer: p.customerCompany?.name ?? null, plannedFinish: fmtDate(p.plannedFinish),
       progress: sched?.actualPct ?? roll.project.percent, milestones: roll.milestones, scheduleVarianceDays: sched ? sched.finishVariance : variance, baseline: sched ? 'Approved plan' : bl?.name ?? null, schedule: sched?.status ?? null,
       estimateHours: Math.round(est * 10) / 10, actualHours: Number(logged._sum.hours ?? 0),
-      ...(isAdminOrMgr && p.budgetAmount != null && { budget: { amount: Number(p.budgetAmount), currency: p.budgetCurrency, consumed: p.hourlyRate && billable ? Math.round(Number(billable._sum.hours ?? 0) * Number(p.hourlyRate) * 100) / 100 : null } }) });
+      ...(budget?.amount != null && { budget: { amount: budget.amount, currency: budget.currency, consumed: budget.spent, spent: budget.spent, remaining: budget.remaining, usedPct: budget.usedPct, rate: budget.rate } }) });
   }
   return { projects: out, milestones: milestones.sort((a, b) => a.date.localeCompare(b.date)) };
 }
@@ -239,7 +241,7 @@ r.get('/dashboard', async (req, res) => {
     definitions: {
       progress: 'Effort-weighted completion of leaf work items (docs/CALCULATIONS.md).',
       scheduleVariance: 'Working days between the latest planned finish now and in the most recent baseline. Positive = late.',
-      budgetConsumed: 'Billable hours × project hourly rate. Shown only where billing and a rate are configured.',
+      budgetConsumed: 'Hourly rate × hours logged on the project. Visible to administrators and project directors only.',
       workload: 'Next two weeks. Planned hours vs capacity.',
     } });
 });

@@ -43,7 +43,7 @@ export default function ProjectWorkspace() {
           : !isCustomer && p.planApprovedAt === null && p.status !== 'CANCELLED' ? <NavLink to={`${base}/plan`} className="pill pill-neutral text-decoration-none">Plan not approved</NavLink> : isCustomer ? <HealthBadge health={p.health} /> : null}
         <div className="ms-auto d-flex align-items-center gap-2">
           <div className="avatar-stack d-none d-md-inline-flex" aria-label={`${team.length} team members`}>{team.slice(0, 5).map((m) => <Avatar key={m.id} name={m.name} title={`${m.name} (${labelize(m.role)})`} />)}{team.length > 5 && <span className="avatar avatar-empty">+{team.length - 5}</span>}</div>
-          {!isCustomer && can('project.edit') && <NavLink to={`${base}/settings`} className="btn btn-light btn-icon" aria-label="Project settings" title="Project settings"><Settings size={16} /></NavLink>}
+          {!isCustomer && (can('project.edit') || can('project.financials')) && <NavLink to={`${base}/settings`} className="btn btn-light btn-icon" aria-label="Project settings" title="Project settings"><Settings size={16} /></NavLink>}
           {!isCustomer && <ProjectActions project={p} can={can} reload={reload} />}
         </div>
       </div>

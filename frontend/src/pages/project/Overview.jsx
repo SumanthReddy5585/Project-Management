@@ -9,6 +9,7 @@ import { Card, ErrorBox, Loading, StatusBadge, DueChip, Avatar } from '../../com
 import { TaskVarChip, DaysVar } from '../../lib/schedule.jsx';
 import { useProject } from './Workspace.jsx';
 import { StatusBanner } from './Plan.jsx';
+import BudgetPanel from '../../components/BudgetPanel.jsx';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -111,7 +112,7 @@ function AboutCard({ p, burn }) {
     <Card title={<span className="d-inline-flex align-items-center gap-2"><Target size={16} /> About this project</span>}>
       {p.objectives && <><div className="small-caps text-muted">Goal</div><p className="mb-2" style={{ whiteSpace: 'pre-wrap' }}>{p.objectives}</p></>}
       {p.description && <p className="small mb-2" style={{ whiteSpace: 'pre-wrap' }}>{p.description}</p>}
-      {h && <div className="small d-flex align-items-center gap-2 text-muted"><Clock size={14} /> {h.logged}h logged of {h.estimate}h estimated{h.billable ? ` (${h.billable}h billable)` : ''}</div>}
+      {h && <div className="small d-flex align-items-center gap-2 text-muted"><Clock size={14} /> {h.logged}h logged of {h.estimate}h estimated</div>}
     </Card>
   );
 }
@@ -132,6 +133,7 @@ function StaffOverview() {
           <KeyDates p={p} plan={plan.data} openItem={openItem} />
         </div>
         <div className="col-xl-4 d-flex flex-column gap-4">
+          <BudgetPanel budget={burn.data?.budget} progress={p.progress} />
           <LatestUpdate p={p} />
           <AboutCard p={p} burn={burn.data} />
           <TeamCard p={p} />

@@ -27,7 +27,7 @@ export const PROJECT_CAPS = {
   'project.view': ['ADMIN', 'DIRECTOR', 'MANAGER', 'MEMBER', 'VIEWER', 'CUSTOMER'],
   'project.viewInternal': ['ADMIN', 'DIRECTOR', 'MANAGER', 'MEMBER', 'VIEWER'],
   'project.edit': ['ADMIN', 'MANAGER'],
-  'project.financials': ['ADMIN', 'DIRECTOR', 'MANAGER'],
+  'project.financials': ['ADMIN', 'DIRECTOR'], // budget, currency, hourly rate and cost: confidential
   'project.members': ['ADMIN', 'MANAGER'],
   'phase.manage': ['ADMIN', 'MANAGER'],
   'work.create': ['ADMIN', 'MANAGER', 'MEMBER'],

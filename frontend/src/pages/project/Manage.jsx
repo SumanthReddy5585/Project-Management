@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Trash2, ShieldAlert } from 'lucide-react';
+import { Plus, Trash2, ShieldAlert, Lock } from 'lucide-react';
 import { get, post, patch, put, del } from '../../api/client.js';
 import { useLoad } from '../../lib/hooks.js';
 import { fmtDate, labelize, todayISO } from '../../lib/format.js';
@@ -178,7 +178,7 @@ export function Activity() {
 }
 
 export function ProjectSettings() {
-  const { project: p, reload } = useProject();
+  const { project: p, reload, can } = useProject();
   const toast = useToast();
   const refs = useLoad(() => Promise.all([get('/org/calendars'), get('/org/customers'), get('/org/members', { pageSize: 200 })]), []);
   const [f, setF] = useState({ name: p.name, description: p.description || '', objectives: p.objectives || '', plannedStart: p.plannedStart, plannedFinish: p.plannedFinish, priority: p.priority, calendarId: p.calendarId || '', timezone: p.timezone,
@@ -189,10 +189,27 @@ export function ProjectSettings() {
   const [cal, , members] = refs.data ? refs.data.map((x) => x.data) : [[], [], []];
   const save = async (e) => {
     e.preventDefault(); setErr(null);
-    const { directorId, ...rest } = f;
-    try { await patch(`/projects/${p.id}`, { ...rest, ...(directorId !== (p.directorId || '') && { directorId: directorId || null }), version: p.version, calendarId: f.calendarId || null, budgetAmount: f.budgetAmount === '' ? null : Number(f.budgetAmount), hourlyRate: f.hourlyRate === '' ? null : Number(f.hourlyRate), description: f.description || null, objectives: f.objectives || null }); toast('Project updated', 'success'); reload(); }
+    // eslint-disable-next-line no-unused-vars
+    const { directorId, budgetAmount, budgetCurrency, hourlyRate, billingEnabled, ...rest } = f;
+    try { await patch(`/projects/${p.id}`, { ...rest, ...(directorId !== (p.directorId || '') && { directorId: directorId || null }), version: p.version, calendarId: f.calendarId || null, description: f.description || null, objectives: f.objectives || null }); toast('Project updated', 'success'); reload(); }
     catch (x) { setErr(x); if (x.status === 409) reload(); }
   };
+  const saveBudget = async (e) => {
+    e.preventDefault(); setErr(null);
+    try { await patch(`/projects/${p.id}`, { version: p.version, budgetAmount: f.budgetAmount === '' ? null : Number(f.budgetAmount), budgetCurrency: f.budgetCurrency || null, hourlyRate: f.hourlyRate === '' ? null : Number(f.hourlyRate) }); toast('Budget saved', 'success'); reload(); }
+    catch (x) { setErr(x); if (x.status === 409) reload(); }
+  };
+  const budgetCard = p.budgetAmount !== undefined && (
+    <Card title={<span className="d-inline-flex align-items-center gap-2"><Lock size={15} /> Budget &amp; rate</span>}>
+      <div className="conf-strip"><Lock size={13} /> <span><b>Confidential</b> — only the project director and administrators can see or change these. Spent = hourly rate × hours logged on the project.</span></div>
+      <form onSubmit={saveBudget} className="row">
+        <div className="col-md-5"><Field label="Budget">{(id) => <input id={id} type="number" min="0" step="0.01" className="form-control" value={f.budgetAmount} disabled={p.readOnly} onChange={(e) => setF({ ...f, budgetAmount: e.target.value })} />}</Field></div>
+        <div className="col-md-3"><Field label="Currency">{(id) => <select id={id} className="form-select" value={f.budgetCurrency} disabled={p.readOnly} onChange={(e) => setF({ ...f, budgetCurrency: e.target.value })}>{[...new Set(['USD', 'EUR', 'GBP', 'INR', 'AED', 'OMR', 'SAR', 'QAR', 'KWD', 'BHD', f.budgetCurrency].filter(Boolean))].map((c) => <option key={c}>{c}</option>)}</select>}</Field></div>
+        <div className="col-md-4"><Field label="Hourly rate" hint="Per hour logged by anyone">{(id) => <input id={id} type="number" min="0" step="0.01" className="form-control" value={f.hourlyRate} disabled={p.readOnly} onChange={(e) => setF({ ...f, hourlyRate: e.target.value })} />}</Field></div>
+        <div className="col-12"><button className="btn btn-primary" disabled={p.readOnly}>Save budget</button></div>
+      </form>
+    </Card>);
+  if (!can('project.edit')) return <div className="row g-3"><div className="col-lg-8"><ErrorBox error={err} />{budgetCard || <div className="text-muted">You can't change this project's settings.</div>}</div></div>;
   const NEXT = { DRAFT: ['ACTIVE', 'CANCELLED'], ACTIVE: ['ON_HOLD', 'COMPLETED', 'CANCELLED'], ON_HOLD: ['ACTIVE', 'CANCELLED'], COMPLETED: ['ARCHIVED', 'ACTIVE'], CANCELLED: ['ARCHIVED'], ARCHIVED: [] };
   const setStatus = async (status) => { try { await post(`/projects/${p.id}/status`, { status, version: p.version }); toast(`Project is now ${labelize(status).toLowerCase()}`, 'success'); reload(); } catch (x) { toast(x.message, 'error'); } };
   return (
@@ -208,13 +225,9 @@ export function ProjectSettings() {
           <div className="col-md-6"><Field label="Project director" hint={canChangeDirector ? 'Approves the plan, documents and change requests' : 'Only an administrator can change the director'} error={f.directorId && f.directorId === f.managerId ? 'Must be different from the project manager' : undefined}>{(id) => <Select id={id} value={f.directorId} disabled={!canChangeDirector} placeholder="No director yet" onChange={(v) => setF({ ...f, directorId: v || '' })} options={members.filter((m) => (m.projectDirector || m.userId === p.directorId) && m.status === 'ACTIVE' && m.userId !== f.managerId).map((m) => ({ value: m.userId, label: `${m.name}${m.userId === user?.id ? ' (you)' : ''}${m.title ? ` — ${m.title}` : ''}` }))} />}</Field></div>
           <div className="col-md-6"><Field label="Project manager">{(id) => <Select id={id} value={f.managerId} onChange={(v) => setF({ ...f, managerId: v })} options={members.filter((m) => (m.projectManager || m.userId === p.managerId) && m.status === 'ACTIVE' && m.userId !== f.directorId).map((m) => ({ value: m.userId, label: `${m.name}${m.title ? ` — ${m.title}` : ''}` }))} />}</Field></div>
           <div className="col-md-6"><Field label="Working calendar">{(id) => <Select id={id} value={f.calendarId} onChange={(v) => setF({ ...f, calendarId: v || '' })} placeholder="Organization default" options={cal.map((c) => ({ value: c.id, label: c.name }))} />}</Field></div>
-          {p.budgetAmount !== undefined && <><div className="col-md-4"><Field label="Budget">{(id) => <input id={id} type="number" min="0" className="form-control" value={f.budgetAmount} onChange={(e) => setF({ ...f, budgetAmount: e.target.value })} />}</Field></div>
-            <div className="col-md-2"><Field label="Currency">{(id) => <input id={id} className="form-control" maxLength={3} value={f.budgetCurrency} onChange={(e) => setF({ ...f, budgetCurrency: e.target.value.toUpperCase() })} />}</Field></div>
-            <div className="col-md-3"><Field label="Hourly rate">{(id) => <input id={id} type="number" min="0" className="form-control" value={f.hourlyRate} onChange={(e) => setF({ ...f, hourlyRate: e.target.value })} />}</Field></div>
-            <div className="col-md-3 d-flex align-items-center"><div className="form-check form-switch"><input className="form-check-input" type="checkbox" id="sb" checked={f.billingEnabled} onChange={(e) => setF({ ...f, billingEnabled: e.target.checked })} /><label className="form-check-label" htmlFor="sb">Billable time</label></div></div></>}
           <div className="col-12"><div className="form-check form-switch mb-3"><input className="form-check-input" type="checkbox" id="scv" disabled={!p.customerCompanyId} checked={f.customerVisible} onChange={(e) => setF({ ...f, customerVisible: e.target.checked })} /><label className="form-check-label" htmlFor="scv">Shared with customer contacts</label></div></div>
           <div className="col-12"><button className="btn btn-primary" disabled={p.readOnly}>Save changes</button></div>
-        </form></Card></div>
+        </form></Card>{budgetCard && <div className="mt-3">{budgetCard}</div>}</div>
       <div className="col-lg-4"><Card title="Lifecycle"><div className="mb-2">Current status: <StatusBadge status={p.status} /></div>
         <div className="d-flex flex-column gap-2">{NEXT[p.status].map((s) => <ConfirmButton key={s} className="btn btn-light" tone={['CANCELLED', 'ARCHIVED'].includes(s) ? 'danger' : 'primary'} title={`Move project to ${labelize(s).toLowerCase()}?`}
           message={s === 'COMPLETED' ? 'All work items must be done or cancelled.' : s === 'ARCHIVED' || s === 'CANCELLED' ? 'The project becomes read-only.' : undefined} confirmLabel={labelize(s)} onConfirm={() => setStatus(s)}>Move to {labelize(s).toLowerCase()}</ConfirmButton>)}

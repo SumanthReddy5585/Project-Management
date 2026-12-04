@@ -369,3 +369,67 @@ describe('CSV exports neutralize spreadsheet formulas', () => {
     expect(text).toContain(`"'=HYPERLINK(""http://evil"",""x"")"`);
   });
 });
+
+describe('budget is confidential and spent = hourly rate × hours logged', () => {
+  let dir;
+  beforeAll(async () => { // the server was restarted above: sign in again against the new address
+    admin = await login(base, A.adminEmail); mgr = await login(base, 'mgr@alpha.test'); dev = await login(base, 'dev@alpha.test');
+  });
+  it('only the project director and administrators can see or set the budget, currency and rate', async () => {
+    // the manager tried to set a budget when creating the project: ignored (not the director, not an admin)
+    let p = await admin.get(`/api/projects/${project.id}`);
+    expect(p.budgetAmount).toBeNull(); expect(p.hourlyRate).toBeNull();
+    p = await admin.patch(`/api/projects/${project.id}`, { budgetAmount: 20000, budgetCurrency: 'USD', hourlyRate: 80, version: p.version });
+    expect(p).toMatchObject({ budgetAmount: 20000, hourlyRate: 80, budgetCurrency: 'USD' });
+    // project manager, team member and client: nothing financial anywhere
+    for (const c of [mgr, dev]) {
+      const d = await c.get(`/api/projects/${project.id}`);
+      expect(d.budgetAmount).toBeUndefined(); expect(d.hourlyRate).toBeUndefined(); expect(d.budgetCurrency).toBeUndefined();
+      expect((await c.get(`/api/projects/${project.id}/burnup`)).budget).toBeUndefined();
+    }
+    const rep = await mgr.get(`/api/projects/${project.id}/reports/period?from=${plus(-10)}&to=${plus(0)}&kind=project`);
+    expect(rep.budget).toBeUndefined(); expect(JSON.stringify(rep.totals)).not.toMatch(/billableValue|cost/);
+    expect((await mgr.get('/api/dashboard')).portfolio.find((x) => x.id === project.id).budget).toBeUndefined();
+    // a manager cannot change it either (fields are dropped)
+    const m = await mgr.get(`/api/projects/${project.id}`);
+    await mgr.patch(`/api/projects/${project.id}`, { budgetAmount: 1, hourlyRate: 1, version: m.version });
+    expect((await admin.get(`/api/projects/${project.id}`))).toMatchObject({ budgetAmount: 20000, hourlyRate: 80 });
+    // a project director sees it
+    const d = await admin.post('/api/org/members', { name: 'Dora Director', email: 'dora@alpha.test', role: 'MANAGER', projectDirector: true });
+    dir = new ApiClient(base); await dir.login('dora@alpha.test', d.temporaryPassword); dir.userId = d.userId;
+    await dir.post('/api/auth/password/change', { currentPassword: d.temporaryPassword, newPassword: 'Dora-password-44' });
+    const cur = await admin.get(`/api/projects/${project.id}`);
+    await admin.patch(`/api/projects/${project.id}`, { directorId: dir.userId, version: cur.version });
+    expect(await dir.get(`/api/projects/${project.id}`)).toMatchObject({ budgetAmount: 20000, hourlyRate: 80 });
+    // the director can change the budget fields, and only those
+    const dp = await dir.get(`/api/projects/${project.id}`);
+    const after = await dir.patch(`/api/projects/${project.id}`, { budgetAmount: 25000, hourlyRate: 90, name: 'Renamed by director', version: dp.version });
+    expect(after).toMatchObject({ budgetAmount: 25000, hourlyRate: 90, name: dp.name });
+    const again = await dir.get(`/api/projects/${project.id}`);
+    await dir.patch(`/api/projects/${project.id}`, { budgetAmount: 20000, hourlyRate: 80, version: again.version });
+    // a team member cannot change anything
+    await expectStatus(dev.patch(`/api/projects/${project.id}`, { budgetAmount: 5, version: again.version + 1 }), 403);
+  });
+
+  it('spent counts every hour logged (billable or not) at the project rate, per person', async () => {
+    const ws = await prisma.timesheet.upsert({ where: { userId_weekStart: { userId: dev2.userId, weekStart: new Date(`${plus(-7)}T00:00:00Z`) } },
+      create: { organizationId: A.org.id, userId: dev2.userId, weekStart: new Date(`${plus(-7)}T00:00:00Z`) }, update: {} });
+    await prisma.timeEntry.createMany({ data: [
+      { organizationId: A.org.id, projectId: project.id, userId: dev2.userId, timesheetId: ws.id, date: new Date(`${plus(-7)}T00:00:00Z`), hours: 3.5, billable: true },
+      { organizationId: A.org.id, projectId: project.id, userId: dev2.userId, timesheetId: ws.id, date: new Date(`${plus(-6)}T00:00:00Z`), hours: 2.25, billable: false },
+    ] });
+    const rows = await prisma.timeEntry.groupBy({ by: ['userId'], where: { projectId: project.id }, _sum: { hours: true } });
+    const hours = rows.reduce((s, r) => s + Number(r._sum.hours), 0);
+    const b = (await dir.get(`/api/projects/${project.id}/burnup`)).budget;
+    expect(b.rate).toBe(80); expect(b.hours).toBeCloseTo(hours, 2);
+    expect(b.spent).toBeCloseTo(hours * 80, 2);
+    expect(b.remaining).toBeCloseTo(20000 - hours * 80, 2);
+    expect(b.people.reduce((s, x) => s + x.cost, 0)).toBeCloseTo(b.spent, 2);
+    const mine = b.people.find((x) => x.userId === dev2.userId);
+    expect(mine.cost).toBeCloseTo(mine.hours * 80, 2);
+    expect(mine.hours).toBeGreaterThanOrEqual(5.75);
+    // the director's project report carries the same figures
+    const rep = await dir.get(`/api/projects/${project.id}/reports/period?from=${plus(-10)}&to=${plus(0)}&kind=project`);
+    expect(rep.budget.spent).toBeCloseTo(b.spent, 2);
+  });
+});

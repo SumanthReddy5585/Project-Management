@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Loader2, CalendarDays, CalendarRange, Zap, LayoutList } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, Loader2, CalendarDays, CalendarRange, Zap, LayoutList, CheckCircle2, AlertTriangle, XCircle, Info, Lock, Flag } from 'lucide-react';
+import { Ring } from '../../components/viz.jsx';
+import BudgetPanel from '../../components/BudgetPanel.jsx';
 import { get } from '../../api/client.js';
 import { useLoad } from '../../lib/hooks.js';
 import { useAuth } from '../../auth/AuthContext.jsx';
@@ -17,14 +20,15 @@ const addMonths = (s, n) => { const x = new Date(`${monthStart(s)}T00:00:00Z`); 
 const fmt = (s, o) => new Date(`${s}T00:00:00Z`).toLocaleDateString(undefined, { ...o, timeZone: 'UTC' });
 
 const KINDS = [['summary', 'Project summary', LayoutList], ['sprint', 'Sprint report', Zap], ['week', 'Weekly report', CalendarDays], ['month', 'Monthly report', CalendarRange]];
-const STATUS_COLORS = { TODO: '#d4d4d8', IN_PROGRESS: '#0a3df0', IN_REVIEW: '#8b5cf6', BLOCKED: '#e11d48', DONE: '#16a34a' };
+const STATUS_COLORS = { TODO: '#cbd5e1', IN_PROGRESS: '#2563eb', IN_REVIEW: '#8b5cf6', BLOCKED: '#dc2626', DONE: '#16a34a' };
 
 /** Sprint, weekly, monthly and summary reports for one project, on screen and as PDF / Excel downloads. */
 export function ProjectReports({ projectId, initialKind = 'summary' }) {
   const today = iso(new Date());
   const { me } = useAuth();
   const toast = useToast();
-  const [kind, setKind] = useState(initialKind);
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState(['summary', 'sprint', 'week', 'month'].includes(params.get('report')) ? params.get('report') : initialKind);
   const [week, setWeek] = useState(monday(today));
   const [month, setMonth] = useState(monthStart(today));
   const [sprintId, setSprintId] = useState('');
@@ -75,43 +79,204 @@ export function ProjectReports({ projectId, initialKind = 'summary' }) {
   );
 }
 
-function ReportView({ doc }) {
+const TONE_C = { ok: '#16a34a', warn: '#d97706', bad: '#dc2626', muted: '#94a3b8' };
+const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, bad: XCircle, muted: Info };
+const fmtD = (s) => (s ? fmt(s, { day: 'numeric', month: 'short' }) : '—');
+const initials = (n = '') => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+const AV = ['#dbeafe:#1e40af', '#dcfce7:#166534', '#fae8ff:#86198f', '#ffedd5:#9a3412', '#e0f2fe:#075985', '#fef9c3:#854d0e', '#ede9fe:#5b21b6'];
+const avc = (n = '') => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) | 0; return AV[Math.abs(h) % AV.length].split(':'); };
+const Av = ({ name, size = 34 }) => { const [bg, fg] = avc(name); return <span className="rx-av" style={{ width: size, height: size, background: bg, color: fg }}>{initials(name)}</span>; };
+
+function Sec({ title, sub, n, children, className = '', right }) {
   return (
-    <article className="rp-doc">
-      <header className="rp-head">
-        <div className="min-w-0">
-          <div className="rp-eyebrow">{doc.title}</div>
-          <h2>{doc.projectLine}</h2>
-          <div className="rp-sub">{doc.period}</div>
+    <section className={`rx-sec ${className}`}>
+      <header><div><h3>{title}{n != null && <span className="rx-n">{n}</span>}</h3>{sub && <p>{sub}</p>}</div>{right}</header>
+      {children}
+    </section>
+  );
+}
+
+function Cover({ doc }) {
+  const c = doc.cover;
+  return (
+    <header className="rx-cover">
+      <div className="rx-cover-main">
+        <span className="rx-eyebrow">{doc.title}</span>
+        <h2>{doc.projectLine}</h2>
+        <div className="rx-period"><CalendarRange size={14} /> {doc.period}</div>
+        <dl className="rx-people">{c.people.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      </div>
+      <div className="rx-cover-side">
+        <span className={`rx-health h-${doc.health}`}><i />{HEALTH[doc.health] || '—'}</span>
+        <div className="rx-cover-ring">
+          <Ring value={c.progress} size={112} stroke={10} color="#60a5fa" track="rgba(255,255,255,.14)" label={`${c.progress}%`} sub={c.progressLabel || 'complete'} />
+          <div>
+            {c.expected != null && <div className="rx-exp"><span>Expected by today</span><b>{c.expected}%</b></div>}
+            <div className={`rx-sched t-${c.scheduleTone}`}><span>Schedule</span><b>{c.schedule}</b></div>
+          </div>
         </div>
-        <span className={`rp-health h-${doc.health}`}>{HEALTH[doc.health] || '—'}</span>
-      </header>
-      <dl className="rp-meta">{doc.meta.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <div className="rp-kpis">{doc.kpis.map((k) => <div key={k.label} className={`rp-kpi t-${k.tone || ''}`}><span>{k.label}</span><b>{k.value}</b><small>{k.hint}</small></div>)}</div>
+      </div>
+    </header>
+  );
+}
+
+function Summary({ doc }) {
+  return (
+    <div className="rx-row rx-2-1">
+      <Sec title="Executive summary" sub="The headlines, worst news first">
+        <ul className="rx-summary">{doc.summary.map((x, i) => { const I = TONE_ICON[x.tone] || Info; return <li key={i} className={`t-${x.tone}`}><I size={16} /><span>{x.text}</span></li>; })}</ul>
+      </Sec>
+      <Sec title="Scorecard" sub="Red, amber or green per area">
+        <ul className="rx-rag">{doc.rag.map((r) => <li key={r.label}><i style={{ background: TONE_C[r.tone] }} /><span>{r.label}</span><b className={`t-${r.tone}`}>{r.value}</b></li>)}</ul>
+      </Sec>
+    </div>
+  );
+}
+
+function Kpis({ kpis }) {
+  return (
+    <div className={`rx-kpis n${kpis.length % 5 === 0 ? 5 : 4}`}>{kpis.map((k) => (
+      <div key={k.label} className={`rx-kpi t-${k.tone || ''} ${k.confidential ? 'conf' : ''}`}>
+        <span className="rx-kpi-l">{k.label}{k.confidential && <Lock size={11} />}</span>
+        <b>{k.value}</b><small>{k.hint}</small>
+      </div>))}</div>
+  );
+}
+
+function Phases({ phases }) {
+  const from = new Date().toISOString().slice(0, 10); const to = from;
+  if (!phases.length) return null;
+  const all = phases.flatMap((p) => [p.start, p.finish]).filter(Boolean).sort();
+  const t0 = Date.parse(all[0] || from); const t1 = Date.parse(all.at(-1) || to) + 864e5;
+  const x = (dd) => ((Date.parse(dd) - t0) / (t1 - t0)) * 100;
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <Sec title="Phases" sub="Where each stage sits in time, and how far along it is" n={phases.length}>
+      <div className="rx-phases">
+        {phases.map((p) => {
+          const left = p.start ? x(p.start) : 0; const right = p.finish ? x(p.finish) + (864e5 / (t1 - t0)) * 100 : 100;
+          const late = p.finish && p.finish < today && p.progress < 100;
+          return (
+            <div key={p.id} className="rx-ph">
+              <div className="rx-ph-name"><b>{p.name}</b><small>{p.done}/{p.tasks} tasks · {p.logged}/{p.estimate} h</small></div>
+              <div className="rx-ph-track">
+                {today >= (all[0] || today) && <i className="rx-today" style={{ left: `${Math.min(100, x(today))}%` }} />}
+                <div className={`rx-ph-bar ${late ? 'late' : p.progress >= 100 ? 'done' : ''}`} style={{ left: `${left}%`, width: `${Math.max(2, right - left)}%` }}>
+                  <span style={{ width: `${p.progress}%` }} />
+                </div>
+              </div>
+              <div className="rx-ph-pct"><b>{p.progress}%</b><small>{fmtD(p.finish)}</small></div>
+            </div>);
+        })}
+        <div className="rx-ph-axis"><span>{fmtD(all[0])}</span><span>Today</span><span>{fmtD(all.at(-1))}</span></div>
+      </div>
+    </Sec>
+  );
+}
+
+function Milestones({ items }) {
+  if (!items.length) return null;
+  const C = { MET: 'ok', MET_LATE: 'warn', MISSED: 'bad', DUE: 'muted' };
+  return (
+    <Sec title="Milestones" sub="In this period" n={items.length}>
+      <ol className="rx-ms">{items.map((m) => <li key={m.id} className={`t-${C[m.state]}`}><span className="rx-ms-dot"><Flag size={13} /></span><b>{m.title}</b><small>{fmtD(m.plannedFinish)} · {m.stateLabel}</small></li>)}</ol>
+    </Sec>
+  );
+}
+
+function Team({ team }) {
+  if (!team.length) return null;
+  const max = Math.max(1, ...team.map((t) => t.hours));
+  return (
+    <Sec title="Team" sub="Hours logged in the period and each person’s work" n={team.length}>
+      <div className="rx-team">{team.map((m) => (
+        <div key={m.id} className="rx-tm">
+          <div className="rx-tm-h"><Av name={m.name} /><div className="min-w-0"><b className="truncate d-block">{m.name}</b><small className="truncate d-block">{m.title || '—'}</small></div><span className="rx-tm-hrs">{m.hours}<small> h</small></span></div>
+          <div className="rx-tm-bar"><span style={{ width: `${(m.hours / max) * 100}%` }} /></div>
+          <div className="rx-tm-chips"><span className="ok">{m.completed} done</span><span>{m.open} open</span>{m.overdue > 0 && <span className="bad">{m.overdue} overdue</span>}</div>
+        </div>))}</div>
+    </Sec>
+  );
+}
+
+function TimeSplit({ rows }) {
+  if (!rows.length) return <div className="rx-none">No time was logged in this period.</div>;
+  const max = Math.max(1, ...rows.map((r) => r.hours));
+  return <ul className="rx-split">{rows.map((r) => <li key={r.label}><span className="truncate">{r.label}</span><div><i style={{ width: `${(r.hours / max) * 100}%` }} /></div><b>{r.hours} h</b></li>)}</ul>;
+}
+
+function Risks({ risks, issues }) {
+  if (!risks.length && !issues.length) return null;
+  const tone = (s) => (s >= 15 ? 'bad' : s >= 9 ? 'warn' : 'ok');
+  return (
+    <div className="rx-row rx-1-1">
+      <Sec title="Open risks" n={risks.length} sub="Score = probability × impact (out of 25)">
+        {!risks.length ? <div className="rx-none">No open risks.</div> : <ul className="rx-risks">{risks.map((r) => (
+          <li key={r.id}><span className={`rx-score t-${tone(r.score)}`}>{r.score}</span><div className="min-w-0"><b>{r.title}</b><small>{r.owner || 'No owner'}{r.probability ? ` · P${r.probability} × I${r.impact}` : ''}</small>{r.mitigation && <p>{r.mitigation}</p>}</div></li>))}</ul>}
+      </Sec>
+      <Sec title="Open issues" n={issues.length} sub="Severity out of 5">
+        {!issues.length ? <div className="rx-none">No open issues.</div> : <ul className="rx-risks">{issues.map((r) => (
+          <li key={r.id}><span className={`rx-score t-${r.severity >= 4 ? 'bad' : r.severity === 3 ? 'warn' : 'ok'}`}>{r.severity}</span><div className="min-w-0"><b>{r.title}</b><small>{r.owner || 'No owner'}{r.targetDate ? ` · target ${fmtD(r.targetDate)}` : ''}</small></div></li>))}</ul>}
+      </Sec>
+    </div>
+  );
+}
+
+const STATUS_PILL = { 'To do': 'todo', 'In progress': 'prog', 'In review': 'rev', Blocked: 'bad', Done: 'ok' };
+function TaskTable({ s }) {
+  return (
+    <Sec title={s.title} n={s.rows.length} className={`tone-${s.tone || ''}`}>
+      {!s.rows.length ? <div className="rx-none">{s.empty}</div> : (
+        <div className="table-wrap"><table className="rx-table">
+          <thead><tr>{s.columns.map((c) => <th key={c.key} className={c.align === 'right' ? 'r' : ''}>{c.label}</th>)}</tr></thead>
+          <tbody>{s.rows.map((r, i) => <tr key={r.id || i} className={r._tone ? `row-${r._tone}` : ''}>{s.columns.map((c) => {
+            const v = r[c.key] == null || r[c.key] === '' ? '—' : String(r[c.key]);
+            return <td key={c.key} className={`${c.align === 'right' ? 'r' : ''} ${c.key === 'key' ? 'rx-key' : ''}`}>
+              {c.key === 'status' || c.key === 'statusWhenMoved' ? <span className={`rx-st ${STATUS_PILL[v] || ''}`}>{v}</span>
+                : c.key === 'assignee' && v !== '—' ? <span className="rx-who"><Av name={v} size={22} />{v}</span>
+                  : c.key === 'onTime' ? <span className={`rx-st ${v === 'Yes' ? 'ok' : 'warn'}`}>{v === 'Yes' ? 'On time' : 'Late'}</span> : v}</td>;
+          })}</tr>)}</tbody>
+        </table></div>)}
+    </Sec>
+  );
+}
+
+function ReportView({ doc }) {
+  const visual = (k) => doc.sections.find((s) => s.visual === k);
+  const tables = doc.sections.filter((s) => !s.visual);
+  return (
+    <article className="rx">
+      <Cover doc={doc} />
+      <Summary doc={doc} />
+      <Kpis kpis={doc.kpis} />
 
       {doc.kind === 'sprint' && doc.burndown?.length > 1 && (
-        <section className="rp-sec"><h3>Burndown <small>tasks still open at the end of each working day</small></h3>
-          <LineChart height={240} label="Sprint burndown" labels={doc.burndown.map((p) => fmt(p.date, { day: 'numeric', month: 'short' }))}
-            series={[{ name: 'Actual', data: doc.burndown.map((p) => p.remaining), color: '#0a3df0' }, { name: 'Ideal', data: doc.burndown.map((p) => p.ideal), color: '#a1a1aa' }]} /></section>)}
+        <Sec title="Burndown" sub="Tasks still open at the end of each working day">
+          <LineChart height={260} label="Sprint burndown" labels={doc.burndown.map((p) => fmtD(p.date))}
+            series={[{ name: 'Actual', data: doc.burndown.map((p) => p.remaining), color: '#2563eb' }, { name: 'Ideal', data: doc.burndown.map((p) => p.ideal), color: '#94a3b8' }]} /></Sec>)}
       {doc.chart && (
-        <div className="rp-charts">
-          <section className="rp-sec"><h3>Hours logged per {doc.chart.unit}</h3>
-            {doc.chart.hours.some((v) => v > 0) ? <BarChart height={220} label="Hours logged" labels={doc.chart.labels} series={[{ name: 'Hours', data: doc.chart.hours, color: '#0a3df0' }]} />
-              : <div className="rp-none">No time was logged in this period.</div>}</section>
-          <section className="rp-sec"><h3>Work by status <small>all tasks today</small></h3>
-            <Donut height={170} label="Tasks by status" centerLabel="tasks" items={Object.entries(doc.status).map(([k, v]) => ({ name: STATUS[k], value: v, color: STATUS_COLORS[k] }))} /></section>
+        <div className="rx-row rx-2-1">
+          {doc.burnup ? <Sec title="Burn-up" sub="Tasks finished vs tasks planned to be finished, cumulative">
+            <LineChart height={250} label="Burn-up" labels={doc.burnup.map((p) => fmtD(p.date))}
+              series={[{ name: 'Done', data: doc.burnup.map((p) => p.done), color: '#16a34a' }, { name: 'Planned', data: doc.burnup.map((p) => p.planned), color: '#2563eb' }, { name: 'Total scope', data: doc.burnup.map((p) => p.scope), color: '#cbd5e1' }]} /></Sec>
+            : <Sec title={`Hours logged per ${doc.chart.unit}`}>{doc.chart.hours.some((v) => v > 0) ? <BarChart height={250} label="Hours logged" labels={doc.chart.labels} series={[{ name: 'Hours', data: doc.chart.hours, color: '#2563eb' }]} /> : <div className="rx-none">No time was logged in this period.</div>}</Sec>}
+          <Sec title="Work by status" sub="All tasks today">
+            <Donut height={170} label="Tasks by status" centerLabel="tasks" items={Object.entries(doc.status).map(([k, v]) => ({ name: STATUS[k], value: v, color: STATUS_COLORS[k] }))} /></Sec>
+        </div>)}
+      {doc.chart && doc.burnup && (
+        <div className="rx-row rx-1-1">
+          <Sec title={`Hours logged per ${doc.chart.unit}`} sub="With tasks completed">
+            {doc.chart.hours.some((v) => v > 0) ? <BarChart height={220} label="Hours logged" labels={doc.chart.labels} series={[{ name: 'Hours', data: doc.chart.hours, color: '#2563eb' }]} /> : <div className="rx-none">No time was logged in this period.</div>}</Sec>
+          <Sec title="Where the time went" sub="Tasks with the most hours"><TimeSplit rows={doc.timeSplit} /></Sec>
         </div>)}
 
-      {doc.sections.map((s) => (
-        <section key={s.id} className={`rp-sec tone-${s.tone || ''}`}>
-          <h3>{s.title}<span className="rp-n">{s.rows.length}</span></h3>
-          {!s.rows.length ? <div className="rp-none">{s.empty}</div> : (
-            <div className="table-wrap"><table className="rp-table">
-              <thead><tr>{s.columns.map((c) => <th key={c.key} className={c.align === 'right' ? 'r' : ''}>{c.label}</th>)}</tr></thead>
-              <tbody>{s.rows.map((r, i) => <tr key={r.id || i} className={r._tone ? `t-${r._tone}` : ''}>{s.columns.map((c) => <td key={c.key} className={`${c.align === 'right' ? 'r' : ''} ${c.key === 'key' ? 'mono' : ''}`}>{r[c.key] == null || r[c.key] === '' ? '—' : String(r[c.key])}</td>)}</tr>)}</tbody>
-            </table></div>)}
-        </section>))}
-      <footer className="rp-foot">Generated {new Date(doc.generatedAt).toLocaleString()} · figures are live from the project</footer>
+      {visual('phases') && <Phases phases={doc.phases} />}
+      {doc.budget ? <div className="rx-row rx-1-1 rx-budget"><BudgetPanel budget={doc.budget} progress={doc.cover.progress} />{doc.milestones.length ? <Milestones items={doc.milestones} /> : visual('team') && <Team team={doc.team} />}</div>
+        : <Milestones items={doc.milestones} />}
+      {visual('team') && (!doc.budget || doc.milestones.length > 0) && <Team team={doc.team} />}
+      {tables.filter((s) => s.id !== 'team' || doc.kind === 'sprint').map((s) => <TaskTable key={s.id} s={s} />)}
+      <Risks risks={doc.risks} issues={doc.issues} />
+      <footer className="rx-foot"><span>Generated {new Date(doc.generatedAt).toLocaleString()} · figures are live from the project</span>{(doc.budget || doc.kpis.some((k) => k.confidential)) && <span className="rx-conf"><Lock size={11} /> Contains confidential budget figures</span>}</footer>
     </article>
   );
 }

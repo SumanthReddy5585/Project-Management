@@ -49,6 +49,10 @@ Base path `/api`. JSON in and out. Authentication uses an HttpOnly session cooki
 
 ## Sprints `/projects/:id/sprints`
 Writes need `sprint.manage` (admin, director, manager). `POST /sprints` and `/sprints/generate` are refused (409) until the plan is approved. Task and time writes on a project are refused until it has an approved plan **and** at least one sprint. Project detail includes `sprintCount`.
+
+**Budget (confidential)**: `budgetAmount`, `budgetCurrency`, `hourlyRate` and every cost figure are returned only to administrators and the project director (`project.financials`). `GET /projects/:id/burnup` then includes `budget: { amount, currency, rate, hours, spent, remaining, usedPct, people: [{ userId, name, hours, cost }] }`; the period report includes the same plus `budget.period` for week/month; the sprint report adds `totals.cost`. The director may `PATCH /projects/:id` with the budget fields only.
+
+**Period report** (`/reports/period`) also returns `burnup` (cumulative scope / planned / done per bucket), phases with `start`, `estimate` and `logged` hours, risks with `probability` and `impact`, and `totals.loggedTotal` / `remainingEstimate`.
 `GET /sprints` · `POST /sprints` · `POST /sprints/generate` · `POST /sprints/auto-assign` · `PUT /sprints/assign` · `PATCH|DELETE /sprints/:sprintId` · `POST /sprints/:sprintId/start` · `GET /sprints/:sprintId/review` (every task with done/open state, what was moved on, next sprints) · `POST /sprints/:sprintId/carry-over {to: sprintId|'new', itemIds?}` · `POST /sprints/:sprintId/complete` (409 while any task is unfinished) · task lists accept `sprintId=<id>|none`
 
 ## Project reports `/projects/:id/reports` (project.viewInternal)

@@ -921,6 +921,72 @@ async function main() {
     return 'API 401; app redirects to login';
   });
 
+  // ======================= B2. Budget (confidential) and the new dashboard / reports =======================
+  await tc('X15', 'Budget is hidden from the project manager, team and client', async () => {
+    const leaks = [];
+    for (const u of ['manager', 'dev1', 'customer']) {
+      const c = await as(u); const d = await c.get(`/api/projects/${S.pid}`); const pr = d.project ?? d;
+      if (pr.budgetAmount !== undefined || pr.hourlyRate !== undefined || pr.budgetCurrency !== undefined) leaks.push(`${u}: project`);
+      if (u !== 'customer') {
+        if ((await c.get(`/api/projects/${S.pid}/burnup`)).budget) leaks.push(`${u}: burn-up`);
+        const r = await c.get(`/api/projects/${S.pid}/reports/period?from=${addDays(today, -60)}&to=${today}&kind=project`).catch(() => null);
+        if (r?.budget) leaks.push(`${u}: report`);
+        const dsh = await c.get('/api/dashboard'); if ((dsh.portfolio || []).some((x) => x.budget)) leaks.push(`${u}: dashboard`);
+      }
+    }
+    ok(!leaks.length, `budget visible to ${leaks.join(', ')}`);
+    const p = await ui('manager'); await go(p, `/projects/${S.pid}/settings`);
+    ok(!(await p.getByLabel('Hourly rate').count()) && !(await p.getByLabel('Budget').count()), 'budget fields shown in the manager\'s settings');
+    await go(p, `/projects/${S.pid}`); ok(!(await p.locator('.bp').count()), 'budget panel shown to the manager');
+    return 'manager, developer and client: no budget, currency or rate in project, burn-up, reports, dashboard or settings';
+  });
+  await tc('X16', 'Only the director or an administrator can set the budget and rate', async () => {
+    const m = await as('manager'); const dir = await as('director');
+    const before = await (await as('admin')).get(`/api/projects/${S.pid}`);
+    const v = (await m.get(`/api/projects/${S.pid}`)).version;
+    await m.patch(`/api/projects/${S.pid}`, { budgetAmount: 1, hourlyRate: 1, version: v });
+    const after = await (await as('admin')).get(`/api/projects/${S.pid}`);
+    eq(after.budgetAmount, before.budgetAmount, 'manager changed the budget'); eq(after.hourlyRate, before.hourlyRate, 'manager changed the rate');
+    const dv = (await dir.get(`/api/projects/${S.pid}`)).version;
+    const r = await dir.patch(`/api/projects/${S.pid}`, { budgetAmount: 120000, budgetCurrency: 'USD', hourlyRate: 95, name: 'Renamed by director', version: dv });
+    eq(r.budgetAmount, 120000, 'director budget'); eq(r.hourlyRate, 95, 'director rate'); ok(r.name !== 'Renamed by director', 'director changed a non-budget field');
+    await rejects((await as('dev1')).patch(`/api/projects/${S.pid}`, { budgetAmount: 5, version: r.version }), 403);
+    const p = await ui('director'); await go(p, `/projects/${S.pid}/settings`);
+    ok(await p.getByText('Budget & rate').isVisible(), 'director has no budget card'); ok(!(await p.getByText('Project details').count()), 'director sees the full project form');
+    return `manager's change ignored; director set USD 120,000 at 95/h (name untouched); developer 403; ${await shot(p, 'X16-director-budget-settings')}`;
+  });
+  await tc('I07', 'Budget spent = hourly rate × hours logged', async () => {
+    const dir = await as('director');
+    const b = (await dir.get(`/api/projects/${S.pid}/burnup`)).budget;
+    ok(b, 'director gets no budget');
+    const pg = (await import('../../backend/node_modules/pg/lib/index.js')).default; const db = new pg.Client({ connectionString: process.env.DATABASE_URL || 'postgresql://pm:pm_dev_pw@localhost:5432/pm_dev' });
+    await db.connect(); const { rows } = await db.query('select "userId", sum(hours)::float h from "TimeEntry" where "projectId" = $1 group by 1', [S.pid]); await db.end();
+    const hours = rows.reduce((t, x) => t + x.h, 0);
+    ok(Math.abs(b.hours - hours) < 0.01, `hours ${b.hours} vs ${hours} in the database`);
+    ok(Math.abs(b.spent - Math.round(hours * 95 * 100) / 100) < 0.01, `spent ${b.spent} vs ${hours} h × 95`);
+    ok(Math.abs(b.remaining - (120000 - b.spent)) < 0.01, 'remaining');
+    for (const r of rows) { const pp = b.people.find((x) => x.userId === r.userId); ok(pp && Math.abs(pp.cost - Math.round(r.h * 95 * 100) / 100) < 0.01, `cost for ${r.userId}`); }
+    const p = await ui('director'); await go(p, `/projects/${S.pid}`);
+    ok(await p.locator('.bp').getByText('Confidential').isVisible(), 'budget panel missing on the summary');
+    return `${hours} h × 95 = ${b.spent}; ${b.people.length} people, costs add up; remaining ${b.remaining}; ${await shot(p, 'I07-director-budget-summary')}`;
+  });
+  await tc('I08', 'Report: executive summary, scorecard and charts', async () => {
+    const p = await ui('director'); await go(p, `/projects/${S.pid}/reports`); await p.waitForSelector('.rx-cover', { timeout: 15000 });
+    for (const t of ['Executive summary', 'Scorecard', 'Burn-up', 'Work by status', 'Phases', 'Team']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${t} missing`);
+    ok(await p.locator('.bp').count(), 'director report has no budget section');
+    const s1 = await shot(p, 'I08-report-director');
+    const m = await ui('manager'); await go(m, `/projects/${S.pid}/reports`); await m.waitForSelector('.rx-cover', { timeout: 15000 });
+    ok(!(await m.locator('.bp').count()) && !(await m.getByText(/Budget spent|Budget left/).count()), 'budget shown in the manager\'s report');
+    return `summary, scorecard, burn-up, status, phases, team; budget only for the director; ${s1}`;
+  });
+  await tc('L04', 'Dashboard: delivery trend, health, team load and support', async () => {
+    const p = await ui('manager'); await go(p, '/');
+    for (const t of ['Delivery trend', 'Portfolio health', 'Team load', 'Support desk', 'Projects', 'Milestones']) ok(await p.getByRole('heading', { name: new RegExp(`^${t}`) }).first().isVisible(), `${t} missing`);
+    ok(await p.locator('.dx-hero').isVisible(), 'hero missing'); ok(!(await p.getByText('Budgets', { exact: true }).count()), 'budget card shown to the manager');
+    const d = await ui('director'); await go(d, '/');
+    return `manager sees delivery, health, team, support, milestones (no budgets); director budgets card: ${await d.getByText('Budgets', { exact: true }).count() ? 'yes' : 'no'}; ${await shot(p, 'L04-dashboard')}`;
+  });
+
   // A07 last: deactivating changes membership
   await tc('A07', 'Deactivate a user', async () => {
     const a = await as('admin'); const m = await as('manager');

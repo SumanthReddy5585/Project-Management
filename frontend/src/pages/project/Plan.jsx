@@ -151,7 +151,7 @@ export function StatusBanner({ project: p, plan, burn, link = false }) {
   const expected = s && s.status !== 'COMPLETED' && s.plannedPct != null ? Math.round(s.plannedPct) : null;
   const behind = expected != null && progress != null && s.spi != null && s.plannedPct >= 10 && s.spi < 0.95; // same rule as the status
   const b = burn?.budget; const h = burn?.hours;
-  const over = b?.consumed != null && b.consumed > b.amount;
+  const over = b?.spent != null && b.amount != null && b.spent > b.amount;
   return (
     <div className={`status-banner tone-${v.tone}`}>
       <div className="sb-head">
@@ -185,11 +185,11 @@ export function StatusBanner({ project: p, plan, burn, link = false }) {
           </>}
         </div>
         <div className="sb-fact">
-          {b?.consumed != null ? <>
+          {b?.spent != null && b.amount != null ? <>
             <div className="k">Budget</div>
-            <div className={`v sm ${over ? 'text-danger' : ''}`}>{fmtMoney(b.consumed, b.currency)} <span className="of">of {fmtMoney(b.amount, b.currency)}</span></div>
-            <div className="bar"><span style={{ width: `${Math.min(100, (b.consumed / b.amount) * 100)}%` }} className={over ? 'behind' : ''} /></div>
-            <div className={`sub ${over ? 'text-danger fw-semibold' : ''}`}>{over ? `Over budget by ${fmtMoney(b.consumed - b.amount, b.currency)}` : `${Math.round((b.consumed / b.amount) * 100)}% used · ${fmtMoney(b.amount - b.consumed, b.currency)} left`}</div>
+            <div className={`v sm ${over ? 'text-danger' : ''}`}>{fmtMoney(b.spent, b.currency)} <span className="of">of {fmtMoney(b.amount, b.currency)}</span></div>
+            <div className="bar"><span style={{ width: `${Math.min(100, b.usedPct || 0)}%` }} className={over ? 'behind' : ''} /></div>
+            <div className={`sub ${over ? 'text-danger fw-semibold' : ''}`}>{over ? `Over budget by ${fmtMoney(-b.remaining, b.currency)}` : `${b.usedPct}% used · ${fmtMoney(b.remaining, b.currency)} left`}</div>
           </> : h ? <>
             <div className="k">Hours</div>
             <div className="v sm">{h.logged}h <span className="of">of {h.estimate}h estimated</span></div>

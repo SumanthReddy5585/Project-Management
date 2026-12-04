@@ -82,9 +82,12 @@ Staff resolving or closing a ticket must add a short note and a document attache
 
 Admins: all. Managers: tickets they're assigned or requested, tickets of their projects, and tickets with no project. Everyone else: tickets assigned to or requested by them, all tickets of projects they manage or direct, and unassigned tickets of their other projects.
 
-## Budget consumption
+## Budget (`services/budget.js`) — confidential
 
-`consumed = billable hours × project hourly rate`, shown only to admins and project managers and only when a budget is set. Without a rate it shows "—" rather than a guess.
+- **Who sees it**: permission `project.financials` = administrators and the project's director only. Project managers, team members, viewers and clients never receive the budget, currency, hourly rate or any cost figure — not in the project, the burn-up, the reports, the dashboard, the portfolio or exports. The director may change only these fields (`PATCH /projects/:id` drops everything else for them); a manager's attempt to set them is ignored. At creation only an administrator, or the project's own director, can set them.
+- **Spent** = project hourly rate × hours logged on the project by each person (all logged time, whatever the timesheet status or the "billable" flag), worked out per person in cents so the per-person costs always add up to the total.
+- **Remaining** = budget − spent. **Used %** = spent ÷ budget. The summary also compares used % with the work done %: "spending ahead of progress" when used % exceeds progress by more than 10 points.
+- In a weekly or monthly report, **cost this period** = rate × hours logged in the period. A sprint report shows **sprint cost** (hours logged on sprint work × rate) and **planned cost** (sprint estimate × rate).
 
 ## SLA (`domain/businessHours.js`, `domain/sla.js`)
 

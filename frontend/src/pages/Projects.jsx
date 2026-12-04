@@ -101,7 +101,7 @@ export function NewProjectDialog({ onClose }) {
       description: f.description || null, objectives: f.objectives || null,
       customerCompanyId: f.customerCompanyId || null, customerVisible: Boolean(f.customerCompanyId && f.share), customerContactIds: f.customerCompanyId ? chosenContacts : [],
       team: Object.entries(team).filter(([id]) => id !== managerId && id !== f.directorId).map(([userId, t]) => ({ userId, ...t })), templateId: f.templateId || null,
-      ...(f.budgetAmount && { budgetAmount: Number(f.budgetAmount), budgetCurrency: f.budgetCurrency }),
+      ...(f.budgetAmount && (role === 'ADMIN' || f.directorId === user.id) && { budgetAmount: Number(f.budgetAmount), budgetCurrency: f.budgetCurrency }),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' };
     try {
       for (let i = 0; i < 6; i++) {
@@ -137,7 +137,7 @@ export function NewProjectDialog({ onClose }) {
             <div className="col-6 col-md-3"><Field label="Start date" hint="Today or earlier" error={f.plannedStart > today ? 'The start date cannot be in the future' : undefined}>{(id) => <input id={id} type="date" className="form-control" value={f.plannedStart} max={today} onChange={set('plannedStart')} />}</Field></div>
             <div className="col-6 col-md-3"><Field label="Target finish" hint="Rough guess is fine — the end date follows your tasks" error={f.plannedFinish < f.plannedStart ? 'Must be after the start' : fe.plannedFinish}>{(id) => <input id={id} type="date" className="form-control" value={f.plannedFinish} min={f.plannedStart} onChange={set('plannedFinish')} />}</Field></div>
             <div className="col-6 col-md-3"><Field label="Priority">{(id) => <Select id={id} value={f.priority} onChange={set('priority')} options={[['LOW', 'Low'], ['MEDIUM', 'Normal'], ['HIGH', 'High'], ['CRITICAL', 'Critical']].map(([v, l]) => ({ value: v, label: l }))} />}</Field></div>
-            <div className="col-6 col-md-3"><Field label="Budget (optional)">{(id) => <div className="input-group"><input id={id} type="number" min="0" className="form-control" value={f.budgetAmount} onChange={set('budgetAmount')} /><select className="form-select" style={{ maxWidth: 82 }} value={f.budgetCurrency} onChange={set('budgetCurrency')} aria-label="Currency">{['USD', 'EUR', 'GBP', 'INR', 'AED', 'OMR', 'SAR'].map((c) => <option key={c}>{c}</option>)}</select></div>}</Field></div>
+            {(role === 'ADMIN' || f.directorId === user.id) && <div className="col-6 col-md-3"><Field label="Budget (optional)" hint="Confidential: only the director and admins see it">{(id) => <div className="input-group"><input id={id} type="number" min="0" className="form-control" value={f.budgetAmount} onChange={set('budgetAmount')} /><select className="form-select" style={{ maxWidth: 82 }} value={f.budgetCurrency} onChange={set('budgetCurrency')} aria-label="Currency">{['USD', 'EUR', 'GBP', 'INR', 'AED', 'OMR', 'SAR'].map((c) => <option key={c}>{c}</option>)}</select></div>}</Field></div>}
           </div>
           <Field label="Start the plan with" hint={f.templateId === 'simple' ? 'Four stages — Plan → Build → Test → Close. You add the tasks; dates are calculated for you.' : f.templateId === 'none' ? 'No stages. Add your own stages and tasks on the next screen.' : tpl ? `Creates ${tpl.phases.length} stages: ${tpl.phases.map((p) => p.name).join(' → ')}, with their milestones` : undefined}>{(id) => <Select id={id} value={f.templateId} onChange={set('templateId')}
             options={[{ value: 'simple', label: 'Simple stages (recommended)' }, { value: 'none', label: 'Empty plan' }, ...templates.map((t) => ({ value: t.id, label: `Template: ${t.name}` }))]} />}</Field>
@@ -162,7 +162,7 @@ export function NewProjectDialog({ onClose }) {
             <dt>Director</dt><dd>{dirName}</dd>
             <dt>Manager</dt><dd>{mgrName}</dd>
             <dt>Team</dt><dd>{Object.keys(team).length ? <span className="d-flex flex-wrap gap-2">{Object.entries(team).map(([id, t]) => { const p = internal.find((m) => m.userId === id); return <span key={id} className="pill pill-neutral"><Avatar sm name={p?.name} />{p?.name} · {t.role === 'MANAGER' ? 'Co-manager' : labelize(t.role)}{t.allocationPct < 100 ? ` · ${t.allocationPct}%` : ''}</span>; })}</span> : <span className="text-muted">Only the director and manager for now</span>}</dd>
-            {f.budgetAmount && <><dt>Budget</dt><dd>{Number(f.budgetAmount).toLocaleString()} {f.budgetCurrency}</dd></>}
+            {f.budgetAmount && (role === 'ADMIN' || f.directorId === user.id) && <><dt>Budget</dt><dd>{Number(f.budgetAmount).toLocaleString()} {f.budgetCurrency}</dd></>}
           </dl>
           {f.customerCompanyId && <div className="form-check form-switch"><input className="form-check-input" type="checkbox" role="switch" id="np-share" checked={f.share} onChange={(e) => set('share')(e.target.checked)} />
             <label className="form-check-label" htmlFor="np-share">Let the client follow this project ({chosenContacts.length} contact{chosenContacts.length === 1 ? '' : 's'}) <span className="text-muted">— they only see what you share</span></label></div>}

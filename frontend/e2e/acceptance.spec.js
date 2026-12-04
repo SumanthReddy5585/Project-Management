@@ -102,7 +102,7 @@ test.describe.serial('manager → client → request workflow', () => {
     // the director approves and locks it
     const dctx = await browser.newContext(); const dir = await dctx.newPage();
     await login(dir, 'director@demo.local');
-    const attention = dir.locator('.db-att');
+    const attention = dir.locator('.dx-att');
     await expect(attention).toBeVisible();
     const showAll = attention.getByRole('button', { name: /Show all/ });
     if (await showAll.count()) await showAll.click();
@@ -289,7 +289,7 @@ test.describe('changing task dates in the table', () => {
     calls.length = 0;
     const d2 = await openDate(page, 'Due date of Push notifications');
     await toDay(d2); await d2.press('Backspace'); // clears the day: the browser now reports the date as incomplete
-    await d2.press('Tab'); await d2.blur();
+    await d2.press('Tab'); await page.evaluate(() => document.activeElement?.blur());
     await expect.poll(() => dateOf(page, 'Due date of Push notifications')).toBe(newDue);
     expect(calls.length).toBe(0);
 
@@ -297,7 +297,7 @@ test.describe('changing task dates in the table', () => {
     const start = await dateOf(page, 'Start of Push notifications');
     const d3 = await openDate(page, 'Due date of Push notifications');
     await typeDate(page, d3, shift(start, -2));
-    await d3.press('Tab'); await d3.blur();
+    await d3.press('Tab'); await page.evaluate(() => document.activeElement?.blur());
     await expect(page.getByText(/can't be before the start date/)).toBeVisible();
     await expect.poll(() => dateOf(page, 'Due date of Push notifications')).toBe(newDue);
 
